@@ -30,13 +30,13 @@ Aplikasi pengelola beberapa akun Minecraft berbasis **Node.js** dan **Mineflayer
 1. Clone repository:
 
    ```bash
-   git clone https://github.com/AlliefJundan/mineflayer-tutorial.git
+   git clone https://github.com/AlliefJundan/Minecraft-Bot.git
    ```
 
 2. Masuk ke folder project:
 
    ```bash
-   cd mineflayer-tutorial
+   cd Minecraft-Bot
    ```
 
 3. Install dependency:
