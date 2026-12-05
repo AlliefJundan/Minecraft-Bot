@@ -1,0 +1,114 @@
+const { bots, botStatus, openWindows } = require("./state");
+const { sleep, getItemName } = require("./utils");
+
+// ==========================================
+// FIX GENS
+// ==========================================
+
+async function fixGens(bot, username) {
+  if (!bot || !bot.player) {
+    console.log(`[${username}] Bot belum online.`);
+    return;
+  }
+
+  if (!botStatus[username]?.loggedIn) {
+    console.log(`[${username}] Belum masuk Island.`);
+    return;
+  }
+
+  const windowPromise = new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      bot.removeListener("windowOpen", onWindow);
+      resolve(null);
+    }, 10000);
+
+    function onWindow(window) {
+      clearTimeout(timeout);
+      resolve(window);
+    }
+
+    bot.once("windowOpen", onWindow);
+  });
+
+  bot.chat("/fixgens");
+
+  console.log(`[${username}] Membuka menu FixGens...`);
+
+  const window = await windowPromise;
+
+  if (!window) {
+    console.log(`[${username}] Menu tidak terbuka.`);
+    return;
+  }
+
+  await sleep(1000);
+
+  const slot = 13;
+
+  if (!window.slots[slot]) {
+    console.log(`[${username}] Slot 14 kosong.`);
+    return;
+  }
+
+  try {
+    await bot.clickWindow(slot, 0, 0);
+
+    console.log(`[${username}] Memilih slot 14.`);
+  } catch (err) {
+    console.log(`[${username}] Gagal klik: ${err.message}`);
+  }
+}
+
+// ==========================================
+// KLIK MENU
+// ==========================================
+
+async function clickMenu(username, slotNumber) {
+  const bot = bots[username];
+
+  if (!bot || !bot.player) {
+    console.log(`[${username}] Bot belum online.`);
+    return;
+  }
+
+  const window = openWindows[username];
+
+  if (!window) {
+    console.log(`[${username}] Tidak ada menu yang terbuka.`);
+    return;
+  }
+
+  const slot = slotNumber - 1;
+
+  if (!Number.isInteger(slot) || slot < 0 || slot >= window.slots.length) {
+    console.log(`[${username}] Nomor slot tidak valid.`);
+    return;
+  }
+
+  if (!window.slots[slot]) {
+    console.log(`[${username}] Slot ${slotNumber} kosong.`);
+    return;
+  }
+
+  try {
+    const item = window.slots[slot];
+
+    console.log(
+      `[${username}] Mengeklik slot ${slotNumber}: ${getItemName(item)}`,
+    );
+
+    await bot.clickWindow(slot, 0, 0);
+
+    console.log(`[${username}] Klik berhasil.`);
+
+    await sleep(500);
+
+    if (bot.currentWindow === window) {
+      bot.closeWindow(window);
+    }
+  } catch (err) {
+    console.log(`[${username}] Gagal klik: ${err.message}`);
+  }
+}
+
+module.exports = { fixGens, clickMenu };
