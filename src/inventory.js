@@ -49,31 +49,33 @@ async function dropItem(username, itemName, amount) {
     return;
   }
 
+  // Jangan sampai salah mengklik slot menu GUI
+  if (bot.currentWindow) {
+    console.log(`[${username}] Tutup menu GUI terlebih dahulu sebelum drop.`);
+    return;
+  }
+
   const isSlot = /^\d+$/.test(String(itemName));
 
-  // Cari berdasarkan slot atau nama
   const item = isSlot
     ? bot.inventory.slots[Number(itemName)]
     : bot.inventory.items().find((item) => {
-        const internalName = item.name.toLowerCase();
-        const displayName = getItemName(item).toLowerCase();
         const searchName = String(itemName).toLowerCase();
 
         return (
-          internalName === searchName ||
-          displayName === searchName ||
-          displayName.includes(searchName)
+          item.name.toLowerCase() === searchName ||
+          getItemName(item).toLowerCase().includes(searchName)
         );
       });
 
   if (!item) {
-    console.log(
-      `[${username}] ${isSlot ? "Slot" : "Item"} "${itemName}" tidak ditemukan.`,
-    );
+    console.log(`[${username}] Item atau slot "${itemName}" tidak ditemukan.`);
     return;
   }
 
-  const dropAmount = amount === undefined ? item.count : Number(amount);
+  const dropAmount = amount === undefined
+    ? item.count
+    : Number(amount);
 
   if (!Number.isInteger(dropAmount) || dropAmount < 1) {
     console.log("Jumlah item tidak valid.");
@@ -82,23 +84,46 @@ async function dropItem(username, itemName, amount) {
 
   if (dropAmount > item.count) {
     console.log(
-      `[${username}] Jumlah melebihi stack yang tersedia (${item.count}).`,
+      `[${username}] Jumlah melebihi stack yang tersedia (${item.count}).`
     );
     return;
   }
 
+  const slot = item.slot;
+  const itemNameDisplay = getItemName(item);
+  const initialCount = item.count;
+
   try {
     console.log(
-      `[${username}] Membuang ${dropAmount}x ${getItemName(item)} dari slot ${item.slot}...`,
+      `[${username}] Membuang ${dropAmount}x ${itemNameDisplay} dari slot ${slot}...`
     );
 
-    await bot.toss(item.type, item.metadata, dropAmount);
+    // Mode 4, tombol 0 = membuang satu item dari slot
+    for (let i = 0; i < dropAmount; i++) {
+      await bot.clickWindow(slot, 0, 4);
+    }
 
-    console.log(`[${username}] Berhasil membuang item.`);
+    // Beri waktu untuk menerima pembaruan inventory
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const remainingItem = bot.inventory.slots[slot];
+    const remainingCount = remainingItem?.count || 0;
+    const actualDropped = initialCount - remainingCount;
+
+    if (actualDropped > 0) {
+      console.log(
+        `[${username}] Terbuang ${actualDropped}x ${itemNameDisplay}.`
+      );
+    } else {
+      console.log(
+        `[${username}] Belum terkonfirmasi ada item yang terbuang.`
+      );
+    }
   } catch (err) {
     console.log(`[${username}] Gagal membuang item: ${err.message}`);
   }
 }
+
 
 
 module.exports = { showInventory, dropItem };

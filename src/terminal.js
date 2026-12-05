@@ -192,18 +192,25 @@ function startTerminal() {
         // DROP ITEM
         // ==========================================
         else if (command === "drop") {
-          const username = getUsername(args[1]);
+          const match = trimmed.match(
+            /^drop\s+(\S+)\s+"?([^"]+?)"?(?:\s+(\d+))?$/i,
+          );
 
-          if (!username || !args[2]) {
-            console.log("Gunakan: drop [bot] [slot/nama_item] [jumlah]");
+          if (!match) {
+            console.log("Gunakan: drop BotName grass_block 32");
             return;
           }
 
-          const itemName = args[2];
-          const amount = args[3] === undefined ? undefined : Number(args[3]);
+          const username = getUsername(match[1]);
+          const itemName = match[2].trim();
+          const amount = match[3] ? Number(match[3]) : null;
+
+          if (!username) {
+            console.log("Nama bot tidak ditemukan.");
+            return;
+          }
 
           await dropItem(username, itemName, amount);
-          return;
         }
 
         // ==========================================
