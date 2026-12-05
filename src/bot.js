@@ -87,7 +87,7 @@ function createBot(username) {
       if (item) {
         const displayName = getItemName(item);
 
-        console.log(`Slot ${index + 1}: ${item.count}x ${displayName}`);
+        console.log(`Slot ${index + 1}: ${item.count}x ${displayName}||${item.name}`);
       }
     });
 

@@ -49,21 +49,31 @@ async function dropItem(username, itemName, amount) {
     return;
   }
 
-  const searchName = itemName.toLowerCase();
+  const isSlot = /^\d+$/.test(String(itemName));
 
-  const item = bot.inventory.items().find((item) => {
-    const internalName = item.name.toLowerCase();
-    const displayName = getItemName(item).toLowerCase();
+  // Cari berdasarkan slot atau nama
+  const item = isSlot
+    ? bot.inventory.slots[Number(itemName)]
+    : bot.inventory.items().find((item) => {
+        const internalName = item.name.toLowerCase();
+        const displayName = getItemName(item).toLowerCase();
+        const searchName = String(itemName).toLowerCase();
 
-    return internalName === searchName || displayName === searchName;
-  });
+        return (
+          internalName === searchName ||
+          displayName === searchName ||
+          displayName.includes(searchName)
+        );
+      });
 
   if (!item) {
-    console.log(`[${username}] Item "${itemName}" tidak ditemukan.`);
+    console.log(
+      `[${username}] ${isSlot ? "Slot" : "Item"} "${itemName}" tidak ditemukan.`,
+    );
     return;
   }
 
-  const dropAmount = amount || item.count;
+  const dropAmount = amount === undefined ? item.count : Number(amount);
 
   if (!Number.isInteger(dropAmount) || dropAmount < 1) {
     console.log("Jumlah item tidak valid.");
@@ -79,7 +89,7 @@ async function dropItem(username, itemName, amount) {
 
   try {
     console.log(
-      `[${username}] Membuang ${dropAmount}x ${item.displayName || item.name}...`,
+      `[${username}] Membuang ${dropAmount}x ${getItemName(item)} dari slot ${item.slot}...`,
     );
 
     await bot.toss(item.type, item.metadata, dropAmount);
@@ -89,5 +99,6 @@ async function dropItem(username, itemName, amount) {
     console.log(`[${username}] Gagal membuang item: ${err.message}`);
   }
 }
+
 
 module.exports = { showInventory, dropItem };

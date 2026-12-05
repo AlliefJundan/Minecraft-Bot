@@ -7,7 +7,11 @@ const { loginBot, loginAll } = require("./login");
 const { showInventory, dropItem } = require("./inventory");
 const { fixGens, clickMenu } = require("./menu");
 const { handleItemInfo } = require("./item-info");
-const { startChatInput, handleChatInput, isChatInputActive } = require("./chat-input");
+const {
+  startChatInput,
+  handleChatInput,
+  isChatInputActive,
+} = require("./chat-input");
 const { showHelp } = require("./help");
 
 function startTerminal() {
@@ -188,25 +192,18 @@ function startTerminal() {
         // DROP ITEM
         // ==========================================
         else if (command === "drop") {
-          const match = trimmed.match(
-            /^drop\s+(\S+)\s+"?([^"]+?)"?(?:\s+(\d+))?$/i,
-          );
+          const username = getUsername(args[1]);
 
-          if (!match) {
-            console.log("Gunakan: drop Llief grass_block 32");
+          if (!username || !args[2]) {
+            console.log("Gunakan: drop [bot] [slot/nama_item] [jumlah]");
             return;
           }
 
-          const username = getUsername(match[1]);
-          const itemName = match[2].trim();
-          const amount = match[3] ? Number(match[3]) : null;
-
-          if (!username) {
-            console.log("Nama bot tidak ditemukan.");
-            return;
-          }
+          const itemName = args[2];
+          const amount = args[3] === undefined ? undefined : Number(args[3]);
 
           await dropItem(username, itemName, amount);
+          return;
         }
 
         // ==========================================
