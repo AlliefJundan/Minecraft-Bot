@@ -164,7 +164,7 @@ async function sendChat(username, message) {
   console.log(`[${username}] Mengirim: ${message}`);
 
   // Tunggu 5 detik untuk respons server
-  await sleep(1000);
+  await sleep(300);
 
   waitingResponses[username] = false;
 }

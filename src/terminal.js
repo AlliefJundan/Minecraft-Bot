@@ -2,7 +2,7 @@ const readline = require("readline");
 const { usernames } = require("./config");
 const { bots, botStatus, openWindows } = require("./state");
 const { sleep, getUsername, getItemName } = require("./utils");
-const { exitBot } = require("./bot");
+const { exitBot, sendChat } = require("./bot");
 const { loginBot, loginAll } = require("./login");
 const { showInventory, dropItem } = require("./inventory");
 const { fixGens, clickMenu } = require("./menu");
@@ -69,9 +69,7 @@ function startTerminal() {
               return;
             }
 
-            bot.chat(match[2]);
-
-            console.log(`[${username}] Mengirim: ${match[2]}`);
+            await sendChat(username, match[2]);
 
             return;
           }
