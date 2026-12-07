@@ -146,4 +146,8 @@ async function loginAll() {
   }
 }
 
-module.exports = { loginBot, loginAll };
+function isLoginAllRunning() {
+  return loginAllRunning;
+}
+
+module.exports = { loginBot, loginAll, isLoginAllRunning };

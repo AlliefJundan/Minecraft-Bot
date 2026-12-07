@@ -73,7 +73,7 @@ async function dropItem(username, itemName, amount) {
     return;
   }
 
-  const dropAmount = amount === undefined
+  const dropAmount = amount === undefined || amount === null
     ? item.count
     : Number(amount);
 

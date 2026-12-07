@@ -74,4 +74,12 @@ function displayMessage(message) {
   console.log(message);
 }
 
-module.exports = { isOutputPaused, updatePauseState, pauseChat, resumeChat, displayMessage };
+function getPausedCount() {
+  return pausedMessages.length;
+}
+
+function isChatPaused() {
+  return chatInputActive;
+}
+
+module.exports = { MAX_PAUSED_MESSAGES, getPausedCount, isChatPaused, isOutputPaused, updatePauseState, pauseChat, resumeChat, displayMessage };

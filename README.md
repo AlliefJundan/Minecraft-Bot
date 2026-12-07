@@ -18,6 +18,22 @@ Aplikasi pengelola beberapa akun Minecraft berbasis **Node.js** dan **Mineflayer
 - **Manajemen koneksi** — memutuskan satu bot atau seluruh bot.
 - **Terminal pause** — menahan output pesan Minecraft ketika sedang mengisi mode chat atau ketika menu GUI terbuka. Pesan yang tertahan ditampilkan kembali setelah terminal dilanjutkan.
 
+## Antarmuka Web
+
+Selain terminal, semua fitur bisa dipakai lewat antarmuka web. Tidak ada dependency tambahan.
+
+1. Jalankan seperti biasa: `node index.js` (atau `npm start`).
+2. Buka **http://localhost:3000** di browser (port bisa diubah lewat `WEB_PORT` di `.env`; `WEB_PORT=0` menonaktifkan web).
+
+Halaman yang tersedia: Dashboard (status bot, aksi cepat, exit), Login, Chat & Island (termasuk mode `/chat` interaktif), FixGens, Menu GUI, Inventory (info item, drop), Terminal (output langsung, input perintah, status pause), Konfigurasi (`.env`), dan Daftar Perintah.
+
+Catatan:
+
+- Terminal dan web berjalan bersamaan dan memakai kode yang sama, jadi hasilnya identik. Semua output terminal juga tampil di web.
+- Server web hanya menerima koneksi dari komputer ini (`127.0.0.1`) dan menolak permintaan dari host/origin lain. Untuk akses jarak jauh gunakan SSH tunnel.
+- Password di `.env` tidak pernah dikirim ke browser. Perubahan konfigurasi dari web baru berlaku setelah aplikasi dijalankan ulang.
+- Perintah `login` dari web tidak menahan perintah lain (di terminal, perintah tetap diproses berurutan).
+
 ## Persyaratan
 
 - [Node.js](https://nodejs.org/) (disarankan versi LTS)
@@ -134,6 +150,7 @@ mineflayer-tutorial/
 ├── .gitignore
 ├── package.json
 ├── package-lock.json
+├── public/              # Antarmuka web (index.html, style.css, app.js)
 └── src/
     ├── bot.js           # Membuat bot, mengirim chat, dan disconnect
     ├── chat-input.js    # Mode input chat interaktif
@@ -145,7 +162,8 @@ mineflayer-tutorial/
     ├── menu.js          # FixGens dan interaksi menu GUI
     ├── output.js        # Pause/resume output terminal
     ├── state.js         # Menyimpan state bot dan menu
-    ├── terminal.js      # Membaca dan menjalankan perintah terminal
+    ├── terminal.js      # Menjalankan perintah (runCommand) dan membaca input terminal
+    ├── web.js           # Server web + API untuk antarmuka browser
     └── utils.js         # Fungsi bantuan
 ```
 

@@ -2,6 +2,32 @@ const { bots, botStatus, openWindows } = require("./state");
 const { sleep, getItemName } = require("./utils");
 
 // ==========================================
+// CLOSE MENU
+// ==========================================
+
+async function closeMenu(username) {
+  const bot = bots[username];
+
+  if (!bot || !bot.player) {
+    console.log(`[${username}] Bot belum online.`);
+    return;
+  }
+
+  if (!bot.currentWindow) {
+    console.log(`[${username}] Tidak ada menu yang sedang terbuka.`);
+    return;
+  }
+
+  try {
+    bot.closeWindow(bot.currentWindow);
+
+    console.log(`[${username}] Menu berhasil ditutup.`);
+  } catch (err) {
+    console.log(`[${username}] Gagal menutup menu: ${err.message}`);
+  }
+}
+
+// ==========================================
 // FIX GENS
 // ==========================================
 
@@ -111,4 +137,4 @@ async function clickMenu(username, slotNumber) {
   }
 }
 
-module.exports = { fixGens, clickMenu };
+module.exports = { fixGens, clickMenu, closeMenu };

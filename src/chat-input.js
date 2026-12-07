@@ -80,4 +80,27 @@ function isChatInputActive() {
   return chatInputStage !== null;
 }
 
-module.exports = { startChatInput, handleChatInput, isChatInputActive };
+function getChatStage() {
+  return chatInputStage ? { ...chatInputStage } : null;
+}
+
+// Membatalkan mode chat (dipakai antarmuka web agar tidak terjebak)
+function cancelChatInput() {
+  if (!chatInputStage) return false;
+
+  chatInputStage = null;
+
+  console.log("========== CHAT DIBATALKAN ==========\n");
+
+  resumeChat();
+
+  return true;
+}
+
+module.exports = {
+  startChatInput,
+  handleChatInput,
+  isChatInputActive,
+  getChatStage,
+  cancelChatInput,
+};

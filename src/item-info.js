@@ -187,4 +187,4 @@ function handleItemInfo(args, { bots, openWindows, getUsername, getItemName }) {
   }
 }
 
-module.exports = { handleItemInfo };
+module.exports = { handleItemInfo, readItemData, toText, simplify, stringify };
