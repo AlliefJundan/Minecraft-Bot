@@ -1,4 +1,4 @@
-const { PASSWORD, usernames } = require("./config");
+const { PASSWORD, ONLINE_SEND_LOGIN, usernames, getAccount } = require("./config");
 const { bots, botStatus } = require("./state");
 const { sleep } = require("./utils");
 const { createBot } = require("./bot");
@@ -73,13 +73,22 @@ async function loginBot(username) {
   status.loggingIn = true;
 
   try {
-    await waitForSpawn(bot, username);
+    const account = getAccount(username);
 
-    console.log(`[${username}] Mengirim login...`);
+    // Login Microsoft pertama kali butuh waktu untuk memasukkan kode di browser
+    await waitForSpawn(bot, username, account.auth === "microsoft" ? 300000 : 60000);
 
-    bot.chat(`/login ${PASSWORD}`);
+    if (account.auth === "offline" || ONLINE_SEND_LOGIN) {
+      console.log(`[${username}] Mengirim login...`);
 
-    await sleep(5000);
+      bot.chat(`/login ${PASSWORD}`);
+
+      await sleep(5000);
+    } else {
+      console.log(`[${username}] Akun online, melewati /login.`);
+
+      await sleep(2000);
+    }
 
     console.log(`[${username}] Menuju Tycoon...`);
 

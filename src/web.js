@@ -9,8 +9,9 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const util = require("util");
+const crypto = require("crypto");
 
-const { usernames, HOST, PORT } = require("./config");
+const { usernames, HOST, PORT, getAccount, parseAccounts } = require("./config");
 const { bots, botStatus, openWindows } = require("./state");
 const { getItemName } = require("./utils");
 const { runCommand } = require("./terminal");
@@ -27,6 +28,23 @@ const { readItemData, toText, stringify } = require("./item-info");
 const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
 const MAX_LOG_LINES = 1000;
 const MAX_BODY = 16 * 1024;
+
+// ------------------------------------------
+// MODE JARAK JAUH
+// WEB_TOKEN    : bila diisi, semua /api/* wajib memakai token (Bearer)
+// WEB_ORIGINS  : daftar alamat UI yang boleh mengakses API (mis. https://user.github.io)
+// WEB_ALLOW_CONFIG=1 : izinkan ubah .env dari jarak jauh (default dimatikan)
+// ------------------------------------------
+const WEB_TOKEN = process.env.WEB_TOKEN || "";
+const ALLOW_CONFIG = process.env.WEB_ALLOW_CONFIG === "1";
+const ALLOWED_ORIGINS = (process.env.WEB_ORIGINS || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, "").toLowerCase())
+  .filter(Boolean);
+
+const MAX_AUTH_FAILURES = 10;
+const AUTH_WINDOW_MS = 60 * 1000;
+const authFailures = new Map(); // ip -> { count, since }
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -103,8 +121,12 @@ function describeBot(username) {
     label = "Menghubungkan / Offline";
   }
 
+  const msa = status?.msa && status.msa.expiresAt > Date.now() ? { code: status.msa.code, uri: status.msa.uri } : null;
+
   return {
     name: username,
+    auth: getAccount(username)?.auth || "offline",
+    msa,
     kind,
     label,
     exists: Boolean(bot),
@@ -145,6 +167,7 @@ function getState() {
 
   return {
     server: { host: HOST, port: PORT },
+    remote: Boolean(WEB_TOKEN),
     bots: usernames.map(describeBot),
     paused: isOutputPaused(),
     pause: { chat: isChatPaused(), menus: menuBots },
@@ -264,12 +287,19 @@ function getConfig() {
     host: HOST || "",
     port: PORT || 25565,
     usernames,
+    accounts: usernames.map((name) => ({ name, auth: getAccount(name)?.auth || "offline" })),
+    accountsRaw: process.env.BOT_USERNAMES || "",
     passwordSet: Boolean(process.env.MC_PASSWORD),
     envExists: fs.existsSync(ENV_FILE()),
+    editable: !WEB_TOKEN || ALLOW_CONFIG,
   };
 }
 
 function saveConfig(body) {
+  if (WEB_TOKEN && !ALLOW_CONFIG) {
+    throw new HttpError(403, "Mengubah konfigurasi dari jarak jauh dinonaktifkan (set WEB_ALLOW_CONFIG=1 untuk mengizinkan).");
+  }
+
   const updates = {};
 
   if (typeof body.host === "string") {
@@ -295,10 +325,10 @@ function saveConfig(body) {
 
     if (!names.length) throw new HttpError(400, "Minimal satu username bot.");
 
-    for (const n of names) {
-      if (!/^[A-Za-z0-9_]{1,16}$/.test(n)) {
-        throw new HttpError(400, `Username "${n}" tidak valid (huruf, angka, underscore; maks 16).`);
-      }
+    try {
+      parseAccounts(names.join(","));
+    } catch (err) {
+      throw new HttpError(400, err.message);
     }
 
     updates.BOT_USERNAMES = names.join(",");
@@ -390,19 +420,85 @@ function readBody(req) {
   });
 }
 
-// Cegah halaman web lain (DNS rebinding / CSRF) mengendalikan bot lewat browser
+function clientKey(req) {
+  const fwd = String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+
+  return fwd || req.socket.remoteAddress || "?";
+}
+
+// Cegah halaman web lain (DNS rebinding / CSRF) memakai API ini.
+// Tanpa WEB_TOKEN: hanya localhost. Dengan WEB_TOKEN: Host bebas (lewat tunnel),
+// tetapi Origin harus sama dengan server ini atau ada di WEB_ORIGINS.
 function checkOrigin(req, port) {
   const host = String(req.headers.host || "").toLowerCase();
+  const origin = String(req.headers.origin || "").toLowerCase().replace(/\/+$/, "");
 
-  if (!new RegExp(`^(localhost|127\\.0\\.0\\.1|\\[::1\\]):${port}$`).test(host)) {
-    throw new HttpError(403, "Host tidak diizinkan.");
+  if (!WEB_TOKEN) {
+    if (!new RegExp(`^(localhost|127\\.0\\.0\\.1|\\[::1\\]):${port}$`).test(host)) {
+      throw new HttpError(403, "Host tidak diizinkan.");
+    }
+
+    if (origin && origin !== `http://${host}`) throw new HttpError(403, "Origin tidak diizinkan.");
+
+    return;
   }
 
-  const origin = req.headers.origin;
-
-  if (origin && origin.toLowerCase() !== `http://${host}`) {
+  if (origin && origin.replace(/^https?:\/\//, "") !== host && !ALLOWED_ORIGINS.includes(origin)) {
     throw new HttpError(403, "Origin tidak diizinkan.");
   }
+}
+
+function applyCors(req, res) {
+  const origin = String(req.headers.origin || "").toLowerCase().replace(/\/+$/, "");
+
+  if (WEB_TOKEN && origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Last-Event-ID");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Max-Age", "600");
+    res.setHeader("Vary", "Origin");
+  }
+}
+
+function sha(value) {
+  return crypto.createHash("sha256").update(String(value)).digest();
+}
+
+function authorize(req) {
+  if (!WEB_TOKEN) return;
+
+  const now = Date.now();
+
+  // Batas per alamat klien dan batas global (header alamat klien bisa dipalsukan)
+  const buckets = [
+    [clientKey(req), MAX_AUTH_FAILURES],
+    ["*", MAX_AUTH_FAILURES * 5],
+  ];
+
+  for (const [key, limit] of buckets) {
+    const rec = authFailures.get(key);
+
+    if (rec && now - rec.since > AUTH_WINDOW_MS) authFailures.delete(key);
+
+    if ((authFailures.get(key)?.count || 0) >= limit) {
+      throw new HttpError(429, "Terlalu banyak percobaan gagal. Coba lagi sebentar.");
+    }
+  }
+
+  const m = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+  const valid = m && crypto.timingSafeEqual(sha(m[1].trim()), sha(WEB_TOKEN));
+
+  if (!valid) {
+    for (const [key] of buckets) {
+      const cur = authFailures.get(key);
+
+      authFailures.set(key, { count: (cur?.count || 0) + 1, since: cur?.since || now });
+    }
+
+    throw new HttpError(401, "Token salah atau belum diisi.");
+  }
+
+  authFailures.delete(buckets[0][0]);
 }
 
 function serveStatic(req, res, pathname) {
@@ -457,11 +553,19 @@ async function route(req, res, port) {
   const method = req.method;
 
   checkOrigin(req, port);
+  applyCors(req, res);
+
+  if (method === "OPTIONS") {
+    res.writeHead(204);
+    return res.end();
+  }
 
   if (!pathname.startsWith("/api/")) {
     if (method !== "GET") throw new HttpError(405, "Metode tidak didukung.");
     return serveStatic(req, res, pathname);
   }
+
+  authorize(req);
 
   if (method === "GET" && pathname === "/api/events") return handleEvents(req, res);
 
@@ -523,6 +627,11 @@ function startWeb() {
   // WEB_PORT=0 mematikan antarmuka web
   if (!port) return null;
 
+  if (WEB_TOKEN && WEB_TOKEN.length < 16) {
+    console.log("[WEB] WEB_TOKEN minimal 16 karakter. Antarmuka web dinonaktifkan.");
+    return null;
+  }
+
   captureConsole();
 
   const server = http.createServer((req, res) => {
@@ -546,6 +655,12 @@ function startWeb() {
 
   server.listen(port, "127.0.0.1", () => {
     console.log(`[WEB] Antarmuka web: http://localhost:${port}`);
+
+    if (WEB_TOKEN) {
+      console.log(
+        `[WEB] Mode jarak jauh aktif (token wajib). Origin UI yang diizinkan: ${ALLOWED_ORIGINS.join(", ") || "(hanya dari server ini)"}`,
+      );
+    }
   });
 
   return server;

@@ -1,5 +1,6 @@
+const path = require("path");
 const mineflayer = require("mineflayer");
-const { HOST, PORT } = require("./config");
+const { HOST, PORT, getAccount } = require("./config");
 const { bots, botStatus, openWindows, waitingResponses } = require("./state");
 const { isOutputPaused, updatePauseState, displayMessage } = require("./output");
 const { sleep, getItemName } = require("./utils");
@@ -14,13 +15,37 @@ function createBot(username) {
     return bots[username];
   }
 
-  const bot = mineflayer.createBot({
+  const account = getAccount(username);
+
+  const options = {
     host: HOST,
     port: PORT,
-    username: username,
+    username: account.username,
     version: false,
-    auth: "offline",
-  });
+    auth: account.auth,
+  };
+
+  if (account.auth === "microsoft") {
+    // Token login disimpan per akun agar login Microsoft cukup sekali
+    options.profilesFolder = path.resolve(process.cwd(), ".auth", username);
+
+    options.onMsaCode = (data) => {
+      const code = data.user_code;
+      const uri = data.verification_uri || "https://www.microsoft.com/link";
+
+      if (botStatus[username]) {
+        botStatus[username].msa = {
+          code,
+          uri,
+          expiresAt: Date.now() + (Number(data.expires_in) || 900) * 1000,
+        };
+      }
+
+      console.log(`[${username}] Login Microsoft diperlukan. Buka ${uri} lalu masukkan kode: ${code}`);
+    };
+  }
+
+  const bot = mineflayer.createBot(options);
 
   bots[username] = bot;
 
@@ -28,9 +53,12 @@ function createBot(username) {
     spawned: false,
     loggedIn: false,
     loggingIn: false,
+    msa: null,
   };
 
-  console.log(`[${username}] Menghubungkan ke server...`);
+  console.log(
+    `[${username}] Menghubungkan ke server... (akun ${account.auth === "microsoft" ? "online/Microsoft" : "offline"})`,
+  );
 
   // ==========================================
   // SPAWN
@@ -40,6 +68,7 @@ function createBot(username) {
     console.log(`[${username}] Berhasil spawn!`);
 
     botStatus[username].spawned = true;
+    botStatus[username].msa = null;
   });
 
   // ==========================================
@@ -138,6 +167,7 @@ function createBot(username) {
     botStatus[username].spawned = false;
     botStatus[username].loggedIn = false;
     botStatus[username].loggingIn = false;
+    botStatus[username].msa = null;
 
     if (bots[username] === bot) {
       bots[username] = null;

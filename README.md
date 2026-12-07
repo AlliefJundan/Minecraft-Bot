@@ -4,7 +4,9 @@ Aplikasi pengelola beberapa akun Minecraft berbasis **Node.js** dan **Mineflayer
 
 ## Fitur
 
-- **Multi-account** — mengelola beberapa akun bot dari satu aplikasi.
+- **Multi-account** — mengelola beberapa akun bot dari satu aplikasi, akun **offline dan online (Microsoft) bisa dicampur**.
+- **Market (kotak misteri)** — `market` membuka `/market`; menunya tidak ditutup setelah klik dan item yang terungkap dicetak.
+- **Antarmuka web** — dipakai lokal, atau UI di-host online (GitHub Pages) dengan bot tetap berjalan di komputermu.
 - **Login otomatis** — menjalankan urutan login server, berpindah ke Tycoon, lalu membuka Island.
 - **Login berurutan** — `login all` memproses akun satu per satu dengan jeda 3 detik antar-akun.
 - **Chat bot** — mengirim pesan menggunakan bot yang dipilih melalui mode input atau satu perintah.
@@ -33,6 +35,73 @@ Catatan:
 - Server web hanya menerima koneksi dari komputer ini (`127.0.0.1`) dan menolak permintaan dari host/origin lain. Untuk akses jarak jauh gunakan SSH tunnel.
 - Password di `.env` tidak pernah dikirim ke browser. Perubahan konfigurasi dari web baru berlaku setelah aplikasi dijalankan ulang.
 - Perintah `login` dari web tidak menahan perintah lain (di terminal, perintah tetap diproses berurutan).
+
+## Akun Online dan Offline
+
+`BOT_USERNAMES` boleh berisi dua jenis akun sekaligus:
+
+```env
+BOT_USERNAMES=MainBot,AltBot1,Budi=budi@gmail.com:microsoft
+```
+
+| Penulisan | Jenis | Nama di perintah |
+|---|---|---|
+| `MainBot` atau `MainBot:offline` | Offline (non-premium) | `MainBot` |
+| `Budi=budi@gmail.com:microsoft` | Online (akun Microsoft) | `Budi` |
+| `budi@gmail.com:microsoft` | Online, tanpa alias | `budi` (bagian sebelum `@`) |
+
+- Login Microsoft **pertama kali**: terminal dan antarmuka web menampilkan alamat dan **kode**. Buka alamat itu di browser, masukkan kode, dan setujui. Setelah itu token tersimpan di folder `.auth/` (sudah diabaikan git), jadi login berikutnya otomatis. **Jangan bagikan folder `.auth/`.**
+- Akun online **tidak mengirim `/login`** (server sudah mengenali akun premium). Jika server kamu tetap memintanya, isi `ONLINE_SEND_LOGIN=1` di `.env`.
+- Setelah itu semua perintah sama, mis. `login Budi`, `market Budi`.
+
+## Akses dari Mana Saja (UI Online, Bot Tetap Lokal)
+
+Antarmuka web (`public/`) hanya berisi file statis, jadi bisa dipasang di GitHub Pages. Bot, login, dan seluruh logika tetap berjalan di komputermu; UI online hanya memanggil komputermu lewat tunnel HTTPS dengan token.
+
+```
+Browser (di mana saja) ──> UI di GitHub Pages
+        │
+        └──HTTPS + token──> Tunnel ──> komputermu: node index.js (bot)
+```
+
+1. **Buat token** (minimal 16 karakter) dan isi di `.env`:
+
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
+   ```
+
+   ```env
+   WEB_TOKEN=token-yang-dihasilkan
+   WEB_ORIGINS=https://USERNAME.github.io
+   ```
+
+   `WEB_ORIGINS` adalah alamat UI kamu **tanpa path** (huruf besar-kecil username GitHub bebas). Beberapa alamat dipisahkan koma.
+
+2. **Pasang UI di GitHub Pages**: push project ke GitHub, buka *Settings -> Pages -> Source: GitHub Actions*. Workflow `.github/workflows/pages.yml` otomatis menayangkan folder `public/`. Alamatnya biasanya `https://USERNAME.github.io/NAMA-REPO/`.
+
+3. **Jalankan bot lalu tunnel** di komputermu (pilih salah satu):
+
+   ```bash
+   node index.js
+
+   # Cloudflare (gratis, alamat berubah tiap dijalankan)
+   cloudflared tunnel --url http://localhost:3000
+
+   # Tailscale Funnel (alamat tetap)
+   tailscale funnel 3000
+   ```
+
+   Salin alamat `https://...` yang ditampilkan. Perintah tunnel bisa berbeda antarversi; cek dokumentasi masing-masing bila gagal.
+
+4. **Buka UI online**, isi *Alamat server* (alamat tunnel) dan *Token*, lalu Hubungkan. Koneksi diingat di browser itu (bisa dilupakan lewat tombol "Ubah" di pojok kiri bawah).
+
+Keamanan:
+
+- Komputermu harus menyala dan `node index.js` berjalan; kalau tidak, UI online tidak bisa terhubung.
+- Siapa pun yang punya **alamat tunnel + token** bisa mengendalikan bot. Pakai token acak panjang dan jangan dibagikan. Percobaan token salah dibatasi (10 kali per menit).
+- Dalam mode jarak jauh, mengubah `.env` dari web **dimatikan** (kecuali `WEB_ALLOW_CONFIG=1`); password tidak pernah dikirim ke browser.
+- Server tetap hanya mendengarkan `127.0.0.1`; yang terbuka ke internet hanyalah tunnel yang kamu jalankan sendiri. Matikan tunnel saat tidak dipakai.
+- UI di GitHub Pages tidak berisi rahasia apa pun (tidak ada token atau password di file-nya).
 
 ## Persyaratan
 
@@ -81,7 +150,7 @@ Catatan:
    MC_HOST=alamat-server-kamu
    MC_PORT=25565
    MC_PASSWORD=password-login-server
-   BOT_USERNAMES=BotUtama,BotAlt1,BotAlt2,BotAlt3
+   BOT_USERNAMES=BotUtama,BotAlt1,Budi=budi@contoh.com:microsoft
    ```
 
    Keterangan:
@@ -91,7 +160,7 @@ Catatan:
    | `MC_HOST` | Alamat server Minecraft |
    | `MC_PORT` | Port server Minecraft |
    | `MC_PASSWORD` | Password yang dikirim bot melalui perintah `/login` di server |
-   | `BOT_USERNAMES` | Daftar username bot, dipisahkan dengan koma tanpa harus diberi tanda kutip |
+   | `BOT_USERNAMES` | Daftar akun bot, dipisahkan koma. Akun offline: `NamaBot`. Akun online (Microsoft): `Alias=email@contoh.com:microsoft`. Lihat "Akun Online dan Offline". |
 
    Gunakan username bot sesuai konfigurasi server. Jangan menaruh tanda koma di dalam username.
 
@@ -126,13 +195,18 @@ Ganti `botName` dengan salah satu username yang sudah ditulis pada `BOT_USERNAME
 | `info botName grass_block` | Mencari item berdasarkan nama internal atau nama tampilan. |
 | `info botName menu 14` | Menampilkan informasi item pada slot ke-14 di menu GUI yang sedang terbuka. |
 | `info botName 36 raw` | Menampilkan data mentah komponen dan NBT item dari slot inventory. |
-| `click botName 14` | Mengeklik slot ke-14 pada menu GUI bot yang sedang terbuka. |
+| `click botName 14` | Mengeklik slot ke-14 pada menu GUI. Menu `/market` tetap terbuka, menu lain ditutup setelah klik. |
+| `click botName 14 keep` | Mengeklik slot dan membiarkan menu tetap terbuka. |
+| `click botName 14 close` | Mengeklik slot lalu menutup menu. |
+| `close botName` | Menutup menu GUI yang sedang terbuka. |
+| `market` atau `market botName` | Mengirim `/market` dan membuka menunya (kotak misteri). |
 | `status` | Menampilkan status seluruh bot. |
 | `exit botName` | Memutus koneksi satu bot. |
 | `exit all` atau `exit` | Memutus koneksi semua bot secara berurutan. |
 
 ### Catatan perintah
 
+- **Market (kotak misteri):** setelah `market botName`, klik slot dengan `click botName NOMOR`. Item asli muncul setelah diklik, menu **tidak** ditutup otomatis, dan perubahan isi slot dicetak di terminal (`Slot 5: 1x Mystery Box -> 1x Diamond Sword`). Tutup manual dengan `close botName`.
 - Nomor slot pada perintah `click` dan `info botName menu ...` dimulai dari **1**, sesuai nomor slot yang ditampilkan di terminal.
 - Nomor slot pada `info botName ...` tanpa kata `menu` mengikuti nomor slot yang ditampilkan oleh perintah `inventory`.
 - Pencarian item pada `drop` mencocokkan nama internal atau nama tampilan secara tepat.
@@ -150,16 +224,17 @@ mineflayer-tutorial/
 ├── .gitignore
 ├── package.json
 ├── package-lock.json
+├── .github/workflows/   # pages.yml: menayangkan public/ ke GitHub Pages
 ├── public/              # Antarmuka web (index.html, style.css, app.js)
 └── src/
     ├── bot.js           # Membuat bot, mengirim chat, dan disconnect
     ├── chat-input.js    # Mode input chat interaktif
-    ├── config.js        # Membaca konfigurasi dari .env
+    ├── config.js        # Membaca .env, mengurai akun offline/online
     ├── help.js          # Menampilkan daftar perintah
     ├── inventory.js     # Melihat inventory dan membuang item
     ├── item-info.js     # Membaca lore dan data item
     ├── login.js         # Login satu atau seluruh bot
-    ├── menu.js          # FixGens dan interaksi menu GUI
+    ├── menu.js          # FixGens, market, dan interaksi menu GUI
     ├── output.js        # Pause/resume output terminal
     ├── state.js         # Menyimpan state bot dan menu
     ├── terminal.js      # Menjalankan perintah (runCommand) dan membaca input terminal

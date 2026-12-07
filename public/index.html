@@ -63,6 +63,7 @@
         <span class="srv-dot" id="srv-dot"></span>
         <div><strong class="mono" id="srv-host">…</strong><small class="mono" id="srv-port">menghubungkan</small></div>
       </div>
+      <button class="conn-link" type="button" id="btn-conn" title="Ubah koneksi ke bot"><span id="conn-label">Server lokal</span><b>Ubah</b></button>
     </div>
   </aside>
 
@@ -89,6 +90,7 @@
 
     <!-- ============ DASHBOARD ============ -->
     <section class="page pg-dash">
+      <div id="msa-banners"></div>
       <div class="stats">
         <div class="stat"><span>Online</span><strong id="st-online">0</strong></div>
         <div class="stat ok"><span>Selesai login</span><strong id="st-ready">0</strong></div>
@@ -111,6 +113,7 @@
               <button class="btn btn-primary" type="button" data-cmd="login all"><svg><use href="#i-login"/></svg>Login semua bot</button>
               <button class="btn" type="button" data-cmd="is-chat"><svg><use href="#i-home"/></svg>Island Chat · semua</button>
               <button class="btn" type="button" data-cmd="fixgens"><svg><use href="#i-wrench"/></svg>FixGens · semua</button>
+              <button class="btn" type="button" data-cmd="market" data-goto="menu"><svg><use href="#i-menu"/></svg>Buka /market · semua</button>
               <button class="btn" type="button" data-cmd="inventory" data-goto="term"><svg><use href="#i-box"/></svg>Inventory · semua (di terminal)</button>
               <button class="btn" type="button" data-cmd="status" data-goto="term"><svg><use href="#i-dash"/></svg>Status (di terminal)</button>
             </div>
@@ -250,12 +253,20 @@
           <section class="card">
             <h2 class="card-title">Aksi slot</h2>
             <div class="field"><label for="menu-slot">Nomor slot</label><input id="menu-slot" type="number" min="1" placeholder="mis. 14"></div>
+            <div class="field"><label for="menu-after">Setelah klik</label>
+              <select id="menu-after">
+                <option value="auto">Otomatis (/market tetap terbuka, menu lain ditutup)</option>
+                <option value="keep">Selalu biarkan terbuka</option>
+                <option value="close">Selalu tutup menu</option>
+              </select>
+            </div>
             <div class="btn-row">
               <button class="btn btn-primary" type="button" id="btn-menu-click">Klik slot</button>
               <button class="btn" type="button" id="btn-menu-info"><svg><use href="#i-info"/></svg>Info item</button>
               <button class="btn btn-danger-ghost" type="button" id="btn-menu-close">Tutup menu</button>
             </div>
-            <p class="hint">Setelah klik berhasil, menu ditutup otomatis setelah 0,5 detik.</p>
+            <button class="btn btn-block" type="button" id="btn-market"><svg><use href="#i-box"/></svg>Buka /market untuk bot ini</button>
+            <p class="hint"><strong>/market</strong> adalah kotak misteri: klik slot untuk membuka item aslinya. Menunya tidak ditutup otomatis dan perubahan isi slot dicetak di terminal.</p>
             <div id="menu-info"></div>
           </section>
 
@@ -383,6 +394,8 @@
           <div class="field"><label for="c-pass">MC_PASSWORD <span class="dim">· dikirim lewat <code>/login</code></span></label><input id="c-pass" class="mono" type="password" autocomplete="new-password" placeholder="(tidak diubah)"></div>
           <div class="field"><label for="c-bots">BOT_USERNAMES <span class="dim">· pisahkan dengan koma</span></label><input id="c-bots" class="mono" type="text"></div>
           <div class="tags" id="cfg-tags"></div>
+          <p class="hint">Akun <strong>offline</strong>: <code>NamaBot</code>. Akun <strong>online</strong> (Microsoft): <code>Alias=email@contoh.com:microsoft</code>. Contoh: <code>BotA,BotB,Budi=budi@gmail.com:microsoft</code>. Alias dipakai di semua perintah.</p>
+          <p class="hint err-text" id="cfg-locked" hidden>Mengubah konfigurasi dari jarak jauh dinonaktifkan. Ubah file <code>.env</code> di komputer bot, atau set <code>WEB_ALLOW_CONFIG=1</code>.</p>
           <div class="btn-row"><button class="btn btn-primary" type="submit">Simpan</button><button class="btn" type="button" id="cfg-reset">Reset</button></div>
         </form>
 
@@ -428,6 +441,22 @@
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+
+<dialog id="connect" class="modal">
+  <form id="connect-form" autocomplete="off">
+    <h2 class="card-title">Hubungkan ke bot</h2>
+    <p class="muted">Isi alamat server bot (alamat tunnel) dan token dari <code>WEB_TOKEN</code> di <code>.env</code>. Kosongkan alamat jika halaman ini dibuka langsung dari komputer bot.</p>
+    <div class="field"><label for="cn-url">Alamat server</label><input id="cn-url" type="text" inputmode="url" placeholder="https://nama-kamu.trycloudflare.com" spellcheck="false"></div>
+    <div class="field"><label for="cn-token">Token</label><input id="cn-token" type="password" autocomplete="off" spellcheck="false"></div>
+    <label class="toggle"><input type="checkbox" id="cn-remember" checked><span class="toggle-ui"></span><span>Ingat di browser ini</span></label>
+    <p class="err-text" id="cn-error" hidden></p>
+    <div class="btn-row">
+      <button class="btn btn-primary" type="submit" id="cn-go">Hubungkan</button>
+      <button class="btn" type="button" id="cn-clear">Lupakan koneksi</button>
+      <button class="btn btn-ghost" type="button" id="cn-close">Tutup</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="app.js"></script>
 </body>

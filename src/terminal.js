@@ -5,7 +5,7 @@ const { sleep, getUsername, getItemName } = require("./utils");
 const { exitBot, sendChat } = require("./bot");
 const { loginBot, loginAll } = require("./login");
 const { showInventory, dropItem } = require("./inventory");
-const { fixGens, clickMenu, closeMenu } = require("./menu");
+const { fixGens, clickMenu, closeMenu, openMarket } = require("./menu");
 const { handleItemInfo } = require("./item-info");
 const {
   startChatInput,
@@ -181,11 +181,41 @@ async function execute(input) {
     }
 
     if (!Number.isInteger(slotNumber) || slotNumber < 1) {
-      console.log("Gunakan: click AlliefFirdaus 14");
+      console.log("Gunakan: click botName 14 [keep|close]");
       return;
     }
 
-    await clickMenu(username, slotNumber);
+    // keep = menu tetap terbuka, close = tutup setelah klik, kosong = otomatis
+    // (menu market tetap terbuka, menu lain ditutup)
+    const flag = (args[3] || "").toLowerCase();
+    let mode = "auto";
+
+    if (flag === "keep" || flag === "tetap") mode = "keep";
+    else if (flag === "close" || flag === "tutup") mode = "close";
+    else if (flag) {
+      console.log("Opsi tidak dikenal. Gunakan: click botName 14 [keep|close]");
+      return;
+    }
+
+    await clickMenu(username, slotNumber, mode);
+  }
+
+  // ==========================================
+  // MARKET
+  // ==========================================
+  else if (command === "market") {
+    const selectedBots = target
+      ? [getUsername(target)].filter(Boolean)
+      : usernames;
+
+    if (!selectedBots.length) {
+      console.log("Nama bot tidak ditemukan.");
+      return;
+    }
+
+    for (const username of selectedBots) {
+      await openMarket(bots[username], username);
+    }
   }
 
   // ==========================================

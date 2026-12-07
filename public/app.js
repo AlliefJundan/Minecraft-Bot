@@ -19,16 +19,36 @@
   // Util
   // ---------------------------------------------------------------
 
+  // Koneksi: kosong = server yang sama dengan halaman ini (mode lokal)
+  const store = {
+    get(k) { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch { return null; } },
+    set(k, v, persist) {
+      try {
+        (persist ? localStorage : sessionStorage).setItem(k, v);
+        (persist ? sessionStorage : localStorage).removeItem(k);
+      } catch { /* penyimpanan diblokir */ }
+    },
+    clear(...keys) { try { keys.forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch { /* abaikan */ } },
+  };
+
+  const isLocalHost = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  let API_BASE = (store.get("afk.api") || "").replace(/\/+$/, "");
+  let TOKEN = store.get("afk.token") || "";
+
+  const authHeaders = () => (TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {});
+
   async function api(path, { method = "GET", body } = {}) {
-    const res = await fetch(path, {
+    const res = await fetch(API_BASE + path, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...authHeaders() },
       body: body ? JSON.stringify(body) : undefined,
     });
 
     let data = null;
 
     try { data = await res.json(); } catch { /* bukan JSON */ }
+
+    if (res.status === 401) openConnect("Token salah atau diperlukan.");
 
     if (!res.ok || (data && data.ok === false)) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
@@ -200,10 +220,24 @@
     $("#srv-host").textContent = S.server.host || "(MC_HOST kosong)";
     $("#srv-port").textContent = `port ${S.server.port} · offline auth`;
     $("#srv-dot").classList.toggle("off", !online);
+    $("#conn-label").textContent = API_BASE ? `Terhubung: ${API_BASE.replace(/^https?:\/\//, "")}` : "Server lokal";
+  }
+
+  const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/.test(u || "") ? u : "https://www.microsoft.com/link");
+
+  function renderMsa() {
+    const list = S.bots.filter((b) => b.msa);
+
+    if (!changed("msa", list.map((b) => [b.name, b.msa.code]))) return;
+
+    $("#msa-banners").innerHTML = list.map((b) => `
+      <div class="banner banner-info"><svg><use href="#i-info"/></svg>
+        <div><strong>Login Microsoft untuk ${esc(b.name)}:</strong> buka <a href="${esc(safeUrl(b.msa.uri))}" target="_blank" rel="noopener noreferrer">${esc(safeUrl(b.msa.uri))}</a> lalu masukkan kode <code class="msa-code">${esc(b.msa.code)}</code>. Hanya perlu sekali; token tersimpan di folder <code>.auth</code>.</div>
+      </div>`).join("");
   }
 
   function renderBots() {
-    if (!changed("cards", S.bots.map((b) => [b.name, b.kind, b.label, b.spawned, b.loggedIn, b.loggingIn, b.exists, b.online, !!b.window]))) return;
+    if (!changed("cards", S.bots.map((b) => [b.name, b.auth, b.kind, b.label, b.spawned, b.loggedIn, b.loggingIn, b.exists, b.online, !!b.window]))) return;
 
     $("#bot-grid").innerHTML = S.bots.map((b) => {
       const flag = (on, label) => `<li class="flag ${on ? "on" : ""}"><i></i>${label}</li>`;
@@ -213,7 +247,7 @@
       <article class="bot-card bot-${b.kind}">
         <header>
           <div class="avatar" aria-hidden="true">${esc(b.name[0].toUpperCase())}</div>
-          <div class="bot-id"><h3>${esc(b.name)}</h3><span class="pill pill-${PILL[b.kind]}"><i></i>${esc(b.label)}</span></div>
+          <div class="bot-id"><h3>${esc(b.name)} <span class="auth auth-${b.auth === "microsoft" ? "ms" : "off"}">${b.auth === "microsoft" ? "online" : "offline"}</span></h3><span class="pill pill-${PILL[b.kind]}"><i></i>${esc(b.label)}</span></div>
         </header>
         <ul class="flags">${flag(b.spawned, "spawned")}${flag(b.loggedIn, "loggedIn")}${flag(b.loggingIn, "loggingIn")}</ul>
         <div class="bot-actions" data-bot="${esc(b.name)}">
@@ -422,6 +456,7 @@
     pickDefaultBots();
     renderTop();
     renderBots();
+    renderMsa();
     renderLogin();
     renderFix();
     renderWizard();
@@ -482,12 +517,67 @@
     dock.hidden = page === "term" || !dockLines.length;
   }
 
-  function connectEvents() {
-    const es = new EventSource("/api/events");
+  // Log dibaca lewat fetch streaming (bukan EventSource) agar bisa mengirim header Authorization
+  let sseAbort = null;
+  let sseGen = 0;
+  let lastLogId = 0;
 
-    es.onmessage = (e) => { try { addLog(JSON.parse(e.data)); } catch { /* abaikan */ } };
-    es.onopen = () => { $("#chip-conn").hidden = true; };
-    es.onerror = () => { $("#chip-conn").hidden = false; };
+  async function connectEvents() {
+    const gen = ++sseGen;
+
+    if (sseAbort) sseAbort.abort();
+
+    sseAbort = new AbortController();
+
+    try {
+      const res = await fetch(`${API_BASE}/api/events`, {
+        headers: { ...authHeaders(), ...(lastLogId ? { "Last-Event-ID": String(lastLogId) } : {}) },
+        signal: sseAbort.signal,
+      });
+
+      if (res.status === 401) { openConnect("Token salah atau diperlukan."); return; }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      $("#chip-conn").hidden = true;
+
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+
+      for (;;) {
+        const { value, done } = await reader.read();
+
+        if (done) break;
+
+        buf += dec.decode(value, { stream: true });
+
+        let i;
+
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, i);
+
+          buf = buf.slice(i + 2);
+
+          const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+
+          if (!data) continue;
+
+          try {
+            const entry = JSON.parse(data);
+
+            lastLogId = entry.id;
+            addLog(entry);
+          } catch { /* abaikan baris rusak */ }
+        }
+      }
+    } catch (err) {
+      if (err.name === "AbortError") return;
+    }
+
+    if (gen !== sseGen) return;
+
+    $("#chip-conn").hidden = false;
+    setTimeout(connectEvents, 2000);
   }
 
   const cmdHistory = [];
@@ -553,7 +643,7 @@
 
     if (!data.open) {
       $("#menu-sub").textContent = bot ? `Bot ${bot}` : "Pilih bot";
-      view.innerHTML = `<div class="empty"><strong>${esc(data.error || "Tidak ada menu yang terbuka.")}</strong><p class="muted">Menu muncul di sini saat bot membuka GUI, mis. lewat FixGens.</p><button class="btn btn-sm btn-primary" type="button" data-cmd="fixgens ${esc(bot)}">Jalankan FixGens untuk ${esc(bot || "bot")}</button></div>`;
+      view.innerHTML = `<div class="empty"><strong>${esc(data.error || "Tidak ada menu yang terbuka.")}</strong><p class="muted">Menu muncul di sini saat bot membuka GUI, mis. lewat FixGens.</p><div class="btn-row"><button class="btn btn-sm btn-primary" type="button" data-cmd="market ${esc(bot)}">Buka /market untuk ${esc(bot || "bot")}</button><button class="btn btn-sm" type="button" data-cmd="fixgens ${esc(bot)}">Jalankan FixGens</button></div></div>`;
       $("#menu-list").innerHTML = '<li class="dim">Tidak ada menu terbuka.</li>';
       return;
     }
@@ -591,8 +681,15 @@
 
     if (!Number.isInteger(n) || n < 1) return toast("Isi nomor slot (mulai dari 1).", "err");
 
-    run(`click ${val("#menu-bot")} ${n}`);
-    later(loadMenu, 900, 1800);
+    const after = val("#menu-after");
+
+    run(`click ${val("#menu-bot")} ${n}${after === "keep" ? " keep" : after === "close" ? " close" : ""}`);
+    later(loadMenu, 900, 1800, 3000);
+  });
+
+  $("#btn-market").addEventListener("click", () => {
+    run(`market ${val("#menu-bot")}`);
+    later(loadMenu, 1500, 3000);
   });
 
   $("#btn-menu-close").addEventListener("click", () => {
@@ -835,7 +932,14 @@
   let cfg = null;
 
   function renderTags() {
-    $("#cfg-tags").innerHTML = val("#c-bots").split(",").map((s) => s.trim()).filter(Boolean).map((n) => `<span class="tag">${esc(n)}</span>`).join("");
+    $("#cfg-tags").innerHTML = val("#c-bots").split(",").map((x) => x.trim()).filter(Boolean).map((entry) => {
+      const online = /:(microsoft|online)$/i.test(entry);
+      const eq = entry.indexOf("=");
+      const email = (eq > 0 ? entry.slice(eq + 1) : entry).replace(/:(microsoft|online|offline)$/i, "");
+      const alias = eq > 0 ? entry.slice(0, eq) : online ? email.split("@")[0] : email;
+
+      return `<span class="tag ${online ? "tag-ms" : ""}">${esc(alias)}<small>${online ? "online" : "offline"}</small></span>`;
+    }).join("");
   }
 
   async function loadConfig() {
@@ -847,7 +951,12 @@
 
     $("#c-host").value = cfg.host;
     $("#c-port").value = cfg.port;
-    $("#c-bots").value = cfg.usernames.join(",");
+    $("#c-bots").value = cfg.accountsRaw || cfg.usernames.join(",");
+
+    const locked = cfg.editable === false;
+
+    $$("#cfg-form input, #cfg-form button[type=submit]").forEach((el) => { el.disabled = locked; });
+    $("#cfg-locked").hidden = !locked;
     $("#c-pass").value = "";
     $("#cfg-pass-state").textContent = cfg.passwordSet ? "tersimpan (disembunyikan)" : "belum diatur";
     renderTags();
@@ -893,8 +1002,13 @@
     ]],
     ["FixGens & Menu GUI", [
       ["fixgens [botName]", "Buka menu FixGens lalu pilih slot ke-14."],
-      ["click botName 14", "Klik slot ke-14 pada menu GUI yang sedang terbuka (slot mulai dari 1)."],
+      ["click botName 14", "Klik slot ke-14 pada menu GUI yang sedang terbuka (slot mulai dari 1). Menu /market tetap terbuka, menu lain ditutup."],
+      ["click botName 14 keep", "Klik slot dan biarkan menu tetap terbuka."],
+      ["click botName 14 close", "Klik slot lalu tutup menu."],
       ["close botName", "Tutup menu GUI yang sedang terbuka."],
+    ]],
+    ["Market (kotak misteri)", [
+      ["market [botName]", "Kirim /market lalu buka menunya. Klik slot untuk membuka item asli; menu tidak ditutup otomatis dan perubahan slot dicetak."],
     ]],
     ["Inventory", [
       ["inventory / inv [botName]", "Tampilkan inventory semua bot online atau satu bot."],
@@ -955,6 +1069,86 @@
   PAGES.forEach((p) => $(`#r-${p}`).addEventListener("change", () => onPage(p)));
 
   // ---------------------------------------------------------------
+  // Dialog koneksi (UI di-host online, bot tetap lokal)
+  // ---------------------------------------------------------------
+
+  const dlg = $("#connect");
+
+  function openConnect(message = "") {
+    if (!dlg.open) {
+      $("#cn-url").value = API_BASE;
+      $("#cn-token").value = "";
+      dlg.showModal();
+    }
+
+    const err = $("#cn-error");
+
+    err.textContent = message;
+    err.hidden = !message;
+  }
+
+  function normalizeBase(v) {
+    let u = v.trim().replace(/\/+$/, "");
+
+    if (u && !/^https?:\/\//i.test(u)) u = `https://${u}`;
+
+    return u;
+  }
+
+  $("#btn-conn").addEventListener("click", () => openConnect());
+  $("#cn-close").addEventListener("click", () => dlg.close());
+
+  $("#cn-clear").addEventListener("click", () => {
+    store.clear("afk.api", "afk.token");
+    location.reload();
+  });
+
+  $("#connect-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    const base = normalizeBase($("#cn-url").value);
+    const token = $("#cn-token").value.trim() || TOKEN;
+    const err = $("#cn-error");
+
+    err.hidden = true;
+
+    if (!base && !isLocalHost) {
+      err.textContent = "Isi alamat server bot (alamat tunnel).";
+      err.hidden = false;
+      return;
+    }
+
+    if (base && location.protocol === "https:" && /^http:\/\//i.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(base)) {
+      err.textContent = "Halaman ini memakai HTTPS, jadi browser memblokir alamat http://. Gunakan alamat https:// dari tunnel.";
+      err.hidden = false;
+      return;
+    }
+
+    $("#cn-go").disabled = true;
+
+    try {
+      const res = await fetch(`${base}/api/state`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+
+      if (res.status === 401) throw new Error("Token salah.");
+      if (!res.ok) throw new Error(`Server menjawab HTTP ${res.status}.`);
+
+      const persist = $("#cn-remember").checked;
+
+      store.set("afk.api", base, persist);
+      store.set("afk.token", token, persist);
+
+      location.reload();
+    } catch (ex) {
+      err.textContent = ex instanceof TypeError
+        ? "Tidak bisa menghubungi server. Cek alamat/tunnel, dan pastikan alamat halaman ini ada di WEB_ORIGINS."
+        : ex.message;
+      err.hidden = false;
+    } finally {
+      $("#cn-go").disabled = false;
+    }
+  });
+
+  // ---------------------------------------------------------------
   // Mulai
   // ---------------------------------------------------------------
 
@@ -962,9 +1156,14 @@
 
   if (PAGES.includes(initial)) setPage(initial);
 
-  connectEvents();
-  refreshState();
+  if (!API_BASE && !isLocalHost) {
+    // Dibuka dari hosting online dan belum pernah terhubung
+    openConnect();
+  } else {
+    connectEvents();
+    refreshState();
+  }
 
-  setInterval(refreshState, 1500);
+  setInterval(() => { if (API_BASE || isLocalHost) refreshState(); }, 1500);
   setInterval(() => { if (page === "inv" && !document.hidden) loadInventory(); }, 4000);
 })();
