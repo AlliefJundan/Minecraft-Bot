@@ -81,6 +81,7 @@
     const res = await fetch(API_BASE + path, {
       method,
       headers: {
+        "ngrok-skip-browser-warning": "true",
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...authHeaders(),
       },
@@ -714,6 +715,7 @@
     try {
       const res = await fetch(`${API_BASE}/api/events`, {
         headers: {
+          "ngrok-skip-browser-warning": "true",
           ...authHeaders(),
           ...(lastLogId ? { "Last-Event-ID": String(lastLogId) } : {}),
         },
