@@ -257,24 +257,3 @@ Aplikasi ini menggunakan koneksi Mineflayer dengan konfigurasi autentikasi `offl
 ## Lisensi
 
 Project mencantumkan lisensi **ISC** pada `package.json`.
-
-## Auto Reconnect
-
-Jika bot terputus, bot otomatis mencoba masuk lagi dengan jeda 5, 10, 20, 40, lalu 60 detik (ditambah sedikit acak). Berhenti jika:
-
-- tidak berhasil masuk dalam `RECONNECT_GIVE_UP_MINUTES` (default **10 menit**, `0` = tanpa batas),
-- bot dikick karena alasan permanen (banned, whitelist, login ganda, gagal verifikasi, error akun Microsoft),
-- Anda menjalankan `exit` atau `reconnect stop`.
-
-Perintah: `reconnect` (status), `reconnect stop [bot|all]`. Matikan fitur dengan `AUTO_RECONNECT=0`.
-
-## Mempercepat Login di HP / Termux
-
-Yang biasanya lambat adalah pemuatan chunk dan login yang berurutan, bukan jeda tetap. Pengaturan di `.env`:
-
-- `VIEW_DISTANCE=tiny` (default) mengurangi chunk yang dimuat.
-- `MC_VERSION=1.20.4` (isi versi server Anda) melewati auto-detect.
-- `LOGIN_CONCURRENCY=3` memproses beberapa akun bersamaan; `LOGIN_STAGGER_SECONDS=4` menjaga jarak antar-koneksi.
-- Turunkan `LOGIN_DELAY_SECONDS`, `MOVE_DELAY_SECONDS`, `ISLAND_DELAY_SECONDS` jika server cukup cepat.
-
-Log spawn menampilkan `Berhasil spawn! (X dtk, versi V)` untuk melihat bagian mana yang lambat. Untuk perilaku lama: `LOGIN_CONCURRENCY=1` dan `VIEW_DISTANCE=normal`.

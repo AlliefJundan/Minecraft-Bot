@@ -13,7 +13,6 @@ const {
   isChatInputActive,
 } = require("./chat-input");
 const { showHelp } = require("./help");
-const reconnect = require("./reconnect");
 
 // ==========================================
 // EKSEKUSI SATU PERINTAH
@@ -310,34 +309,6 @@ async function execute(input) {
       }
 
       console.log("Semua bot sudah diperintahkan disconnect.");
-    }
-  }
-
-  // ==========================================
-  // AUTO RECONNECT
-  //   reconnect              -> tampilkan status
-  //   reconnect stop [bot]   -> batalkan reconnect (koneksi yang masih hidup tidak diputus)
-  // ==========================================
-  else if (command === "reconnect") {
-    const sub = (args[1] || "").toLowerCase();
-
-    if (sub === "stop") {
-      const name = args[2];
-      const targets = name && name.toLowerCase() !== "all" ? [getUsername(name)].filter(Boolean) : usernames;
-
-      if (name && name.toLowerCase() !== "all" && !targets.length) {
-        console.log("Nama bot tidak ditemukan.");
-        return;
-      }
-
-      for (const username of targets) {
-        reconnect.stop(username, "dibatalkan pengguna");
-        console.log(`[${username}] Auto reconnect dibatalkan.`);
-      }
-    } else if (!sub) {
-      reconnect.printStatus();
-    } else {
-      console.log("Gunakan: reconnect | reconnect stop [botName]");
     }
   }
 

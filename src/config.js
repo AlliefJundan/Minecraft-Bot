@@ -90,70 +90,11 @@ function getAccount(name) {
   return accounts.find((a) => a.name === name);
 }
 
-// ==========================================
-// PENGATURAN KECEPATAN & KESTABILAN (semua opsional)
-// ==========================================
-
-function envNumber(name, fallback, { min = 0, max = Infinity } = {}) {
-  const raw = process.env[name];
-
-  if (raw === undefined || raw.trim() === "") return fallback;
-
-  const value = Number(raw);
-
-  return Number.isFinite(value) && value >= min && value <= max ? value : fallback;
-}
-
-// Versi Minecraft tetap (mis. 1.20.4). Kosong = deteksi otomatis (sedikit lebih lambat).
-const MC_VERSION = (process.env.MC_VERSION || "").trim() || false;
-
-// Jarak pandang bot. "tiny" (2 chunk) jauh lebih ringan untuk HP; bot AFK tidak butuh peta luas.
-// Pilihan: tiny, short, normal, far, atau angka.
-const rawView = (process.env.VIEW_DISTANCE || "tiny").trim().toLowerCase();
-const VIEW_DISTANCE = /^\d+$/.test(rawView)
-  ? Number(rawView)
-  : ["tiny", "short", "normal", "far"].includes(rawView)
-    ? rawView
-    : "tiny";
-
-// Perangkat lambat bisa terlambat membalas ping server sehingga dikira timeout.
-const CHECK_TIMEOUT_MS = envNumber("CHECK_TIMEOUT_SECONDS", 60, { min: 10, max: 600 }) * 1000;
-
-// login all: berapa bot diproses bersamaan, dan jeda antar-mulai koneksi
-// (beberapa server menolak koneksi beruntun dari IP yang sama dalam ~4 detik).
-const LOGIN_CONCURRENCY = Math.floor(envNumber("LOGIN_CONCURRENCY", 3, { min: 1, max: 10 }));
-const LOGIN_STAGGER_MS = envNumber("LOGIN_STAGGER_SECONDS", 4, { min: 0, max: 60 }) * 1000;
-
-// Jeda tiap langkah login (detik)
-const LOGIN_DELAY_MS = envNumber("LOGIN_DELAY_SECONDS", 5, { min: 0, max: 60 }) * 1000;
-const MOVE_DELAY_MS = envNumber("MOVE_DELAY_SECONDS", 6, { min: 0, max: 60 }) * 1000;
-const ISLAND_DELAY_MS = envNumber("ISLAND_DELAY_SECONDS", 2, { min: 0, max: 60 }) * 1000;
-
-// Auto reconnect
-const AUTO_RECONNECT = process.env.AUTO_RECONNECT !== "0";
-const RECONNECT_GIVE_UP_MINUTES = envNumber("RECONNECT_GIVE_UP_MINUTES", 10, { min: 0, max: 1440 }); // 0 = tanpa batas
-const RECONNECT_BASE_DELAY_MS = envNumber("RECONNECT_BASE_DELAY_SECONDS", 5, { min: 1, max: 300 }) * 1000;
-const RECONNECT_MAX_DELAY_MS = envNumber("RECONNECT_MAX_DELAY_SECONDS", 60, { min: 1, max: 3600 }) * 1000;
-const RECONNECT_STABLE_MS = envNumber("RECONNECT_STABLE_SECONDS", 60, { min: 1, max: 3600 }) * 1000;
-
 module.exports = {
   HOST,
   PORT,
   PASSWORD,
   ONLINE_SEND_LOGIN,
-  MC_VERSION,
-  VIEW_DISTANCE,
-  CHECK_TIMEOUT_MS,
-  LOGIN_CONCURRENCY,
-  LOGIN_STAGGER_MS,
-  LOGIN_DELAY_MS,
-  MOVE_DELAY_MS,
-  ISLAND_DELAY_MS,
-  AUTO_RECONNECT,
-  RECONNECT_GIVE_UP_MINUTES,
-  RECONNECT_BASE_DELAY_MS,
-  RECONNECT_MAX_DELAY_MS,
-  RECONNECT_STABLE_MS,
   accounts,
   usernames,
   getAccount,

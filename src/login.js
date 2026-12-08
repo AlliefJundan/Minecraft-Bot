@@ -1,18 +1,7 @@
-const {
-  PASSWORD,
-  ONLINE_SEND_LOGIN,
-  LOGIN_CONCURRENCY,
-  LOGIN_STAGGER_MS,
-  LOGIN_DELAY_MS,
-  MOVE_DELAY_MS,
-  ISLAND_DELAY_MS,
-  usernames,
-  getAccount,
-} = require("./config");
+const { PASSWORD, ONLINE_SEND_LOGIN, usernames, getAccount } = require("./config");
 const { bots, botStatus } = require("./state");
-const { sleep, reserveStart } = require("./utils");
+const { sleep } = require("./utils");
 const { createBot } = require("./bot");
-const reconnect = require("./reconnect");
 
 let loginAllRunning = false;
 
@@ -63,15 +52,9 @@ function waitForSpawn(bot, username, timeoutMs = 60000) {
 // ==========================================
 
 async function loginBot(username) {
-  // Pengguna menginginkan bot ini online -> aktifkan pemantauan auto reconnect
-  reconnect.markWanted(username);
-
   let bot = bots[username];
 
   if (!bot) {
-    // Beri jarak antar-awal koneksi (login massal dan reconnect berbagi jarak yang sama)
-    await reserveStart(LOGIN_STAGGER_MS);
-
     bot = createBot(username);
   }
 
@@ -89,8 +72,6 @@ async function loginBot(username) {
 
   status.loggingIn = true;
 
-  const startedAt = Date.now();
-
   try {
     const account = getAccount(username);
 
@@ -102,32 +83,28 @@ async function loginBot(username) {
 
       bot.chat(`/login ${PASSWORD}`);
 
-      await sleep(LOGIN_DELAY_MS);
+      await sleep(5000);
     } else {
       console.log(`[${username}] Akun online, melewati /login.`);
 
-      await sleep(Math.min(2000, LOGIN_DELAY_MS));
+      await sleep(2000);
     }
 
     console.log(`[${username}] Menuju Tycoon...`);
 
     bot.chat("/move tycoon");
 
-    await sleep(MOVE_DELAY_MS);
+    await sleep(6000);
 
     console.log(`[${username}] Membuka Island...`);
 
     bot.chat("/is");
 
-    await sleep(ISLAND_DELAY_MS);
+    await sleep(2000);
 
     status.loggedIn = true;
 
-    console.log(
-      `[${username}] Selesai login dan masuk Island! (total ${((Date.now() - startedAt) / 1000).toFixed(1)} dtk setelah spawn)`,
-    );
-
-    reconnect.markStable(username);
+    console.log(`[${username}] Selesai login dan masuk Island!`);
 
     return true;
   } catch (err) {
@@ -140,8 +117,6 @@ async function loginBot(username) {
 
 // ==========================================
 // LOGIN SEMUA BOT
-// Beberapa bot diproses bersamaan (LOGIN_CONCURRENCY); koneksi baru dimulai
-// berjarak LOGIN_STAGGER_SECONDS agar tidak dianggap spam oleh server.
 // ==========================================
 
 async function loginAll() {
@@ -152,40 +127,29 @@ async function loginAll() {
 
   loginAllRunning = true;
 
-  const startedAt = Date.now();
-
   try {
-    console.log("\n=== MEMULAI LOGIN SEMUA BOT ===");
-    console.log(
-      `(maksimal ${LOGIN_CONCURRENCY} bot sekaligus, jeda ${LOGIN_STAGGER_MS / 1000} detik antar-koneksi)\n`,
-    );
+    console.log("\n=== MEMULAI LOGIN SEMUA BOT ===\n");
 
-    const queue = [...usernames];
-    const results = {};
+    for (let i = 0; i < usernames.length; i++) {
+      const username = usernames[i];
 
-    async function worker() {
-      while (queue.length) {
-        const username = queue.shift();
+      console.log(`\n--- Memproses ${username} ---`);
 
-        console.log(`--- Memproses ${username} ---`);
+      const success = await loginBot(username);
 
-        const success = await loginBot(username);
+      if (success) {
+        console.log(`[${username}] Berhasil login!`);
+      } else {
+        console.log(`[${username}] Gagal login.`);
+      }
 
-        results[username] = success;
-
-        console.log(`[${username}] ${success ? "Berhasil login!" : "Gagal login."}`);
+      if (i < usernames.length - 1) {
+        console.log("Menunggu 3 detik sebelum akun berikutnya...");
+        await sleep(3000);
       }
     }
 
-    await Promise.all(
-      Array.from({ length: Math.min(LOGIN_CONCURRENCY, queue.length) }, worker),
-    );
-
-    const ok = Object.values(results).filter(Boolean).length;
-
-    console.log(
-      `\n=== SEMUA AKUN SELESAI DIPROSES (${ok}/${usernames.length} berhasil, ${((Date.now() - startedAt) / 1000).toFixed(0)} detik) ===\n`,
-    );
+    console.log("\n=== SEMUA AKUN SELESAI DIPROSES ===\n");
   } finally {
     loginAllRunning = false;
   }
