@@ -5,36 +5,15 @@
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const esc = (s) =>
-    String(s ?? "").replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;",
-        })[c],
-    );
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  const PAGES = [
-    "dash",
-    "login",
-    "chat",
-    "fix",
-    "menu",
-    "inv",
-    "term",
-    "cfg",
-    "help",
-  ];
+  const PAGES = ["dash", "login", "chat", "fix", "menu", "inv", "term", "cfg", "help"];
   const MAX_TERM_LINES = 800;
 
-  let S = null; // state terakhir dari server
-  let names = []; // username bot
+  let S = null;            // state terakhir dari server
+  let names = [];          // username bot
   let page = "dash";
-  const sig = {}; // tanda perubahan agar DOM tidak dirender ulang tanpa perlu
+  const sig = {};          // tanda perubahan agar DOM tidak dirender ulang tanpa perlu
 
   // ---------------------------------------------------------------
   // Util
@@ -42,36 +21,17 @@
 
   // Koneksi: kosong = server yang sama dengan halaman ini (mode lokal)
   const store = {
-    get(k) {
-      try {
-        return localStorage.getItem(k) ?? sessionStorage.getItem(k);
-      } catch {
-        return null;
-      }
-    },
+    get(k) { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch { return null; } },
     set(k, v, persist) {
       try {
         (persist ? localStorage : sessionStorage).setItem(k, v);
         (persist ? sessionStorage : localStorage).removeItem(k);
-      } catch {
-        /* penyimpanan diblokir */
-      }
+      } catch { /* penyimpanan diblokir */ }
     },
-    clear(...keys) {
-      try {
-        keys.forEach((k) => {
-          localStorage.removeItem(k);
-          sessionStorage.removeItem(k);
-        });
-      } catch {
-        /* abaikan */
-      }
-    },
+    clear(...keys) { try { keys.forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); } catch { /* abaikan */ } },
   };
 
-  const isLocalHost = ["localhost", "127.0.0.1", "[::1]"].includes(
-    location.hostname,
-  );
+  const isLocalHost = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   let API_BASE = (store.get("afk.api") || "").replace(/\/+$/, "");
   let TOKEN = store.get("afk.token") || "";
 
@@ -80,21 +40,13 @@
   async function api(path, { method = "GET", body } = {}) {
     const res = await fetch(API_BASE + path, {
       method,
-      headers: {
-        "ngrok-skip-browser-warning": "true",
-        ...(body ? { "Content-Type": "application/json" } : {}),
-        ...authHeaders(),
-      },
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...authHeaders() },
       body: body ? JSON.stringify(body) : undefined,
     });
 
     let data = null;
 
-    try {
-      data = await res.json();
-    } catch {
-      /* bukan JSON */
-    }
+    try { data = await res.json(); } catch { /* bukan JSON */ }
 
     if (res.status === 401) openConnect("Token salah atau diperlukan.");
 
@@ -142,10 +94,7 @@
   // Kirim perintah ke server (sama seperti mengetik di terminal)
   async function run(command, { chatInput = false, goto = "" } = {}) {
     try {
-      await api("/api/command", {
-        method: "POST",
-        body: { command, chatInput },
-      });
+      await api("/api/command", { method: "POST", body: { command, chatInput } });
       if (goto) setPage(goto);
       later(refreshState, 250, 1200);
     } catch (err) {
@@ -166,16 +115,12 @@
   }
 
   const itemColor = (it) => `hsl(${hue(it.name)} 42% 62%)`;
-  const abbr = (it) =>
-    Array.from((it.displayName || it.name).replace(/[^\p{L}\p{N}]/gu, ""))
-      .slice(0, 2)
-      .join("") || "?";
+  const abbr = (it) => (Array.from((it.displayName || it.name).replace(/[^\p{L}\p{N}]/gu, "")).slice(0, 2).join("") || "?");
 
   function slotHtml(n, it, selected) {
     const sel = selected ? " is-selected" : "";
 
-    if (!it)
-      return `<button class="slot is-empty${sel}" type="button" data-slot="${n}" aria-label="Slot ${n} kosong"><span class="slot-n">${n}</span></button>`;
+    if (!it) return `<button class="slot is-empty${sel}" type="button" data-slot="${n}" aria-label="Slot ${n} kosong"><span class="slot-n">${n}</span></button>`;
 
     const cnt = it.count > 1 ? `<span class="slot-c">${it.count}</span>` : "";
 
@@ -183,9 +128,7 @@
   }
 
   function renderItemInfo(target, data) {
-    const out = data.items
-      .map(
-        (it) => `
+    const out = data.items.map((it) => `
       <div class="item-info">
         <div class="item-head">
           <span class="swatch swatch-lg" style="--c:${itemColor(it)}"></span>
@@ -205,9 +148,7 @@
           <h3 class="sub">Data mentah</h3>
           <pre class="code">${esc(it.raw)}</pre>
         </div>
-      </div>`,
-      )
-      .join("");
+      </div>`).join("");
 
     target.innerHTML = out;
   }
@@ -216,28 +157,16 @@
   // State & render umum
   // ---------------------------------------------------------------
 
-  const PILL = {
-    ready: "ready",
-    logging: "logging",
-    online: "wait",
-    wait: "wait",
-    none: "none",
-  };
+  const PILL = { ready: "ready", logging: "logging", online: "wait", wait: "wait", none: "none" };
 
   function fillBotSelects() {
     if (!changed("names", names)) return;
 
     $$("select[data-bots]").forEach((sel) => {
       const prev = sel.value;
-      const all = sel.hasAttribute("data-all")
-        ? '<option value="">Semua bot</option>'
-        : "";
+      const all = sel.hasAttribute("data-all") ? '<option value="">Semua bot</option>' : "";
 
-      sel.innerHTML =
-        all +
-        names
-          .map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)
-          .join("");
+      sel.innerHTML = all + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
 
       if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
     });
@@ -260,17 +189,12 @@
     const online = S.bots.filter((b) => b.online).length;
     const chip = $("#chip-online");
 
-    chip.querySelector("span").textContent =
-      `${online} / ${S.bots.length} online`;
+    chip.querySelector("span").textContent = `${online} / ${S.bots.length} online`;
     chip.querySelector(".dot").className = `dot ${online ? "ok" : ""}`;
 
     $("#st-online").innerHTML = `${online}<small>/ ${S.bots.length}</small>`;
-    $("#st-ready").textContent = S.bots.filter(
-      (b) => b.kind === "ready",
-    ).length;
-    $("#st-logging").textContent = S.bots.filter(
-      (b) => b.kind === "logging",
-    ).length;
+    $("#st-ready").textContent = S.bots.filter((b) => b.kind === "ready").length;
+    $("#st-logging").textContent = S.bots.filter((b) => b.kind === "logging").length;
 
     const menus = S.bots.filter((b) => b.window).length;
 
@@ -291,76 +215,47 @@
     if (S.pause.menus.length) reasons.push("menu terbuka");
 
     pc.hidden = !S.paused;
-    pc.querySelector("span").textContent =
-      `Output dijeda · ${reasons.join(", ")}`;
+    pc.querySelector("span").textContent = `Output dijeda · ${reasons.join(", ")}`;
 
     $("#srv-host").textContent = S.server.host || "(MC_HOST kosong)";
     $("#srv-port").textContent = `port ${S.server.port} · offline auth`;
     $("#srv-dot").classList.toggle("off", !online);
-    $("#conn-label").textContent = API_BASE
-      ? `Terhubung: ${API_BASE.replace(/^https?:\/\//, "")}`
-      : "Server lokal";
+    $("#conn-label").textContent = API_BASE ? `Terhubung: ${API_BASE.replace(/^https?:\/\//, "")}` : "Server lokal";
   }
 
-  const safeUrl = (u) =>
-    /^https:\/\/[^\s"'<>]+$/.test(u || "")
-      ? u
-      : "https://www.microsoft.com/link";
+  const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/.test(u || "") ? u : "https://www.microsoft.com/link");
 
   function renderMsa() {
     const list = S.bots.filter((b) => b.msa);
 
-    if (
-      !changed(
-        "msa",
-        list.map((b) => [b.name, b.msa.code]),
-      )
-    )
-      return;
+    if (!changed("msa", list.map((b) => [b.name, b.msa.code]))) return;
 
-    $("#msa-banners").innerHTML = list
-      .map(
-        (b) => `
+    $("#msa-banners").innerHTML = list.map((b) => `
       <div class="banner banner-info"><svg><use href="#i-info"/></svg>
         <div><strong>Login Microsoft untuk ${esc(b.name)}:</strong> buka <a href="${esc(safeUrl(b.msa.uri))}" target="_blank" rel="noopener noreferrer">${esc(safeUrl(b.msa.uri))}</a> lalu masukkan kode <code class="msa-code">${esc(b.msa.code)}</code>. Hanya perlu sekali; token tersimpan di folder <code>.auth</code>.</div>
-      </div>`,
-      )
-      .join("");
+      </div>`).join("");
   }
 
   function renderBots() {
-    if (
-      !changed(
-        "cards",
-        S.bots.map((b) => [
-          b.name,
-          b.auth,
-          b.kind,
-          b.label,
-          b.spawned,
-          b.loggedIn,
-          b.loggingIn,
-          b.exists,
-          b.online,
-          !!b.window,
-        ]),
-      )
-    )
-      return;
+    if (!changed("cards", S.bots.map((b) => [b.name, b.auth, b.kind, b.label, b.spawned, b.loggedIn, b.loggingIn, b.exists, b.online, !!b.window, b.reconnect && [b.reconnect.state, b.reconnect.attempt, b.reconnect.reason]]))) return;
 
-    $("#bot-grid").innerHTML = S.bots
-      .map((b) => {
-        const flag = (on, label) =>
-          `<li class="flag ${on ? "on" : ""}"><i></i>${label}</li>`;
-        const busy = b.loggedIn || b.loggingIn;
+    $("#bot-grid").innerHTML = S.bots.map((b) => {
+      const flag = (on, label) => `<li class="flag ${on ? "on" : ""}"><i></i>${label}</li>`;
+      const busy = b.loggedIn || b.loggingIn;
+      const rc = b.reconnect;
+      const hm = (t) => new Date(t).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+      const rcNote = !rc ? "" : rc.state === "retry"
+        ? `<p class="rc-note" data-bot="${esc(b.name)}">Auto reconnect: percobaan #${Number(rc.attempt) || 0}${rc.giveUpAt ? `, menyerah ${hm(rc.giveUpAt)}` : ""}. <button class="btn btn-sm btn-danger-ghost" type="button" data-act="rcstop">Batal</button></p>`
+        : `<p class="rc-note rc-stopped">Reconnect dihentikan${rc.reason ? `: ${esc(rc.reason)}` : ""}. Klik Login untuk mencoba lagi.</p>`;
 
-        return `
+      return `
       <article class="bot-card bot-${b.kind}">
         <header>
           <div class="avatar" aria-hidden="true">${esc(b.name[0].toUpperCase())}</div>
           <div class="bot-id"><h3>${esc(b.name)} <span class="auth auth-${b.auth === "microsoft" ? "ms" : "off"}">${b.auth === "microsoft" ? "online" : "offline"}</span></h3><span class="pill pill-${PILL[b.kind]}"><i></i>${esc(b.label)}</span></div>
         </header>
         <ul class="flags">${flag(b.spawned, "spawned")}${flag(b.loggedIn, "loggedIn")}${flag(b.loggingIn, "loggingIn")}</ul>
+        ${rcNote}
         <div class="bot-actions" data-bot="${esc(b.name)}">
           <button class="btn btn-sm btn-primary" type="button" data-act="login" ${busy ? "disabled" : ""}>Login</button>
           <button class="btn btn-sm" type="button" data-act="chat" ${b.online ? "" : "disabled"}>Chat</button>
@@ -369,16 +264,15 @@
           <button class="btn btn-sm btn-danger-ghost" type="button" data-act="exit" ${b.exists ? "" : "disabled"}>Exit</button>
         </div>
       </article>`;
-      })
-      .join("");
+    }).join("");
   }
 
   // ---------------------------------------------------------------
   // Kemajuan login / fixgens (dibaca dari log)
   // ---------------------------------------------------------------
 
-  const loginDone = {}; // jumlah langkah login yang selesai per bot
-  const fixState = {}; // { done, fail, active }
+  const loginDone = {};   // jumlah langkah login yang selesai per bot
+  const fixState = {};    // { done, fail, active }
   let fixLast = "";
 
   function trackProgress(line) {
@@ -389,44 +283,28 @@
     const [, bot, msg] = m;
 
     if (/Menghubungkan ke server/.test(msg)) loginDone[bot] = 0;
-    else if (/Berhasil spawn/.test(msg))
-      loginDone[bot] = Math.max(loginDone[bot] || 0, 1);
+    else if (/Berhasil spawn/.test(msg)) loginDone[bot] = Math.max(loginDone[bot] || 0, 1);
     else if (/Mengirim login/.test(msg)) loginDone[bot] = 1;
     else if (/Menuju Tycoon/.test(msg)) loginDone[bot] = 2;
     else if (/Membuka Island/.test(msg)) loginDone[bot] = 3;
     else if (/Selesai login dan masuk Island/.test(msg)) loginDone[bot] = 4;
     else if (/Login gagal|Terputus dari server/.test(msg)) loginDone[bot] = 0;
 
-    if (/Membuka menu FixGens/.test(msg)) {
-      fixState[bot] = { done: 1, fail: -1, active: true };
-      fixLast = bot;
-    } else if (fixState[bot]?.active) {
+    if (/Membuka menu FixGens/.test(msg)) { fixState[bot] = { done: 1, fail: -1, active: true }; fixLast = bot; }
+    else if (fixState[bot]?.active) {
       const f = fixState[bot];
 
       fixLast = bot;
 
       if (/MENU TERBUKA/.test(msg) && f.done === 1) f.done = 2;
-      else if (/Memilih slot 14/.test(msg)) {
-        f.done = 4;
-        f.active = false;
-      } else if (/Menu tidak terbuka/.test(msg)) {
-        f.fail = 1;
-        f.active = false;
-      } else if (/Slot 14 kosong|Gagal klik/.test(msg)) {
-        f.fail = 3;
-        f.active = false;
-      }
+      else if (/Memilih slot 14/.test(msg)) { f.done = 4; f.active = false; }
+      else if (/Menu tidak terbuka/.test(msg)) { f.fail = 1; f.active = false; }
+      else if (/Slot 14 kosong|Gagal klik/.test(msg)) { f.fail = 3; f.active = false; }
     }
 
-    if (
-      /^Belum masuk Island|^Bot belum online/.test(msg) &&
-      !fixState[bot]?.active
-    ) {
+    if (/^Belum masuk Island|^Bot belum online/.test(msg) && !fixState[bot]?.active) {
       // hanya relevan jika fixgens baru dipanggil; tampilkan sebagai gagal di langkah 1
-      if (fixLast === bot || !fixState[bot]) {
-        fixState[bot] = { done: 0, fail: 0, active: false };
-        fixLast = bot;
-      }
+      if (fixLast === bot || !fixState[bot]) { fixState[bot] = { done: 0, fail: 0, active: false }; fixLast = bot; }
     }
 
     renderLogin();
@@ -434,28 +312,21 @@
   }
 
   function stepsHtml(base, doneCount, failIdx, running) {
-    return base
-      .map((s, i) => {
-        let cls = "";
+    return base.map((s, i) => {
+      let cls = "";
 
-        if (failIdx === i) cls = "fail";
-        else if (i < doneCount) cls = "done";
-        else if (i === doneCount && running) cls = "run";
+      if (failIdx === i) cls = "fail";
+      else if (i < doneCount) cls = "done";
+      else if (i === doneCount && running) cls = "run";
 
-        return s.replace("<li>", `<li class="${cls}">`);
-      })
-      .join("");
+      return s.replace("<li>", `<li class="${cls}">`);
+    }).join("");
   }
 
   const LOGIN_STEPS = $$("#login-steps li").map((li) => li.outerHTML);
   const FIX_STEPS = $$("#fix-steps li").map((li) => li.outerHTML);
 
-  const LOGIN_LABEL = [
-    "Menunggu spawn…",
-    "Mengirim /login…",
-    "Menuju Tycoon…",
-    "Membuka Island…",
-  ];
+  const LOGIN_LABEL = ["Menunggu spawn…", "Mengirim /login…", "Menuju Tycoon…", "Membuka Island…"];
 
   function loginProgress(b) {
     if (b.kind === "ready") return 4;
@@ -475,13 +346,9 @@
       let cls = "q-wait";
       let label = b.label;
 
-      if (b.kind === "ready") {
-        cls = "q-done";
-        label = "Selesai";
-      } else if (b.kind === "logging") {
-        cls = "q-run";
-        label = LOGIN_LABEL[done];
-      } else if (b.kind === "online") label = "Online, belum login";
+      if (b.kind === "ready") { cls = "q-done"; label = "Selesai"; }
+      else if (b.kind === "logging") { cls = "q-run"; label = LOGIN_LABEL[done]; }
+      else if (b.kind === "online") label = "Online, belum login";
       else if (b.kind === "wait") label = "Menghubungkan…";
       else label = S.loginAllRunning ? "Antre" : "Belum dibuat";
 
@@ -489,12 +356,8 @@
     });
 
     if (changed("queue", q)) {
-      $("#queue").innerHTML = q
-        .map(
-          (r) => `
-        <li class="q-row ${r.cls}"><span class="q-name">${esc(r.name)}</span><div class="bar"><div style="width:${r.pct}%"></div></div><span class="q-label">${esc(r.label)}</span></li>`,
-        )
-        .join("");
+      $("#queue").innerHTML = q.map((r) => `
+        <li class="q-row ${r.cls}"><span class="q-name">${esc(r.name)}</span><div class="bar"><div style="width:${r.pct}%"></div></div><span class="q-label">${esc(r.label)}</span></li>`).join("");
     }
 
     const sel = S.bots.find((b) => b.name === val("#login-bot")) || S.bots[0];
@@ -521,12 +384,7 @@
     const state = f || { done: 0, fail: -1, active: false };
 
     if (changed("fixSteps", [target, state])) {
-      $("#fix-steps").innerHTML = stepsHtml(
-        FIX_STEPS,
-        state.done,
-        state.fail,
-        state.active,
-      );
+      $("#fix-steps").innerHTML = stepsHtml(FIX_STEPS, state.done, state.fail, state.active);
     }
   }
 
@@ -541,8 +399,7 @@
     const form = $("#wz-form");
 
     w1.className = w2.className = "";
-    w1.querySelector("em").textContent = w2.querySelector("em").textContent =
-      "";
+    w1.querySelector("em").textContent = w2.querySelector("em").textContent = "";
 
     if (st) {
       if (st.step === "username") {
@@ -558,10 +415,7 @@
       const input = $("#wz-input");
       const ph = st.step === "username" ? "Nama bot" : "Isi pesan";
 
-      if (input.placeholder !== ph) {
-        input.placeholder = ph;
-        input.focus();
-      }
+      if (input.placeholder !== ph) { input.placeholder = ph; input.focus(); }
     }
 
     form.hidden = !st;
@@ -571,9 +425,7 @@
 
     prompt.textContent = st ? "chat>" : ">";
     $("#term-input").placeholder = st
-      ? st.step === "username"
-        ? "Masukkan nama bot:"
-        : "Masukkan isi chat:"
+      ? (st.step === "username" ? "Masukkan nama bot:" : "Masukkan isi chat:")
       : "ketik perintah, mis. click MainBot 14";
   }
 
@@ -586,18 +438,13 @@
     const menu = $("#pz-menu");
 
     chat.className = `pause-row ${S.pause.chat ? "on warn" : ""}`;
-    chat.querySelector("em").textContent = S.pause.chat
-      ? "aktif"
-      : "tidak aktif";
+    chat.querySelector("em").textContent = S.pause.chat ? "aktif" : "tidak aktif";
 
     menu.className = `pause-row ${S.pause.menus.length ? "on warn" : ""}`;
-    menu.querySelector("em").textContent = S.pause.menus.length
-      ? S.pause.menus.join(", ")
-      : "tidak ada";
+    menu.querySelector("em").textContent = S.pause.menus.length ? S.pause.menus.join(", ") : "tidak ada";
 
     $("#held-n").textContent = `${S.pausedCount} / ${S.maxPaused}`;
-    $("#held-bar").style.width =
-      `${Math.min(100, (S.pausedCount / S.maxPaused) * 100)}%`;
+    $("#held-bar").style.width = `${Math.min(100, (S.pausedCount / S.maxPaused) * 100)}%`;
     $("#term-paused").hidden = !S.paused;
   }
 
@@ -634,18 +481,8 @@
   function colorize(text) {
     const t = esc(text);
 
-    if (
-      /gagal|error|kicked|tidak ditemukan|belum online|belum masuk|tidak valid|terputus|tidak terbuka|tidak ada menu|kosong|melebihi|dilarang/i.test(
-        text,
-      )
-    )
-      return `<span class="l-err">${t}</span>`;
-    if (
-      /berhasil|selesai|siap digunakan|terbuang|memilih slot|dibuka|dilanjutkan/i.test(
-        text,
-      )
-    )
-      return `<span class="l-ok">${t}</span>`;
+    if (/gagal|error|kicked|tidak ditemukan|belum online|belum masuk|tidak valid|terputus|tidak terbuka|tidak ada menu|kosong|melebihi|dilarang/i.test(text)) return `<span class="l-err">${t}</span>`;
+    if (/berhasil|selesai|siap digunakan|terbuang|memilih slot|dibuka|dilanjutkan/i.test(text)) return `<span class="l-ok">${t}</span>`;
 
     return t;
   }
@@ -653,32 +490,21 @@
   function lineHtml(line) {
     const trimmed = line.trim();
 
-    if (
-      /^[=\-]{5,}/.test(trimmed) ||
-      /^={3,}\s.*\s={3,}$/.test(trimmed) ||
-      /^-{2,}\s.*\s-{2,}$/.test(trimmed)
-    )
-      return `<span class="l-sys">${esc(line)}</span>`;
+    if (/^[=\-]{5,}/.test(trimmed) || /^={3,}\s.*\s={3,}$/.test(trimmed) || /^-{2,}\s.*\s-{2,}$/.test(trimmed)) return `<span class="l-sys">${esc(line)}</span>`;
 
     const m = line.match(/^\[([^\]]+)\]\s?(.*)$/);
 
-    if (m && names.includes(m[1]))
-      return `<span class="l-bot">[${esc(m[1])}]</span> ${colorize(m[2])}`;
-    if (m && (m[1] === "TERMINAL" || m[1] === "WEB"))
-      return `<span class="l-warn">${esc(line)}</span>`;
+    if (m && names.includes(m[1])) return `<span class="l-bot">[${esc(m[1])}]</span> ${colorize(m[2])}`;
+    if (m && (m[1] === "TERMINAL" || m[1] === "WEB")) return `<span class="l-warn">${esc(line)}</span>`;
 
     return colorize(line);
   }
 
   function addLog(entry) {
-    const stick =
-      termEl.scrollHeight - termEl.scrollTop - termEl.clientHeight < 40;
+    const stick = termEl.scrollHeight - termEl.scrollTop - termEl.clientHeight < 40;
 
     for (const line of String(entry.text).split("\n")) {
-      termEl.insertAdjacentHTML(
-        "beforeend",
-        `<div class="ln">${lineHtml(line) || "&nbsp;"}</div>`,
-      );
+      termEl.insertAdjacentHTML("beforeend", `<div class="ln">${lineHtml(line) || "&nbsp;"}</div>`);
 
       trackProgress(line);
 
@@ -688,15 +514,12 @@
       }
     }
 
-    while (termEl.childElementCount > MAX_TERM_LINES)
-      termEl.firstElementChild.remove();
+    while (termEl.childElementCount > MAX_TERM_LINES) termEl.firstElementChild.remove();
     if (stick) termEl.scrollTop = termEl.scrollHeight;
 
     const dock = $("#dock");
 
-    $("#dock-lines").innerHTML = dockLines
-      .map((l) => `<div>${esc(l)}</div>`)
-      .join("");
+    $("#dock-lines").innerHTML = dockLines.map((l) => `<div>${esc(l)}</div>`).join("");
     dock.hidden = page === "term" || !dockLines.length;
   }
 
@@ -714,18 +537,11 @@
 
     try {
       const res = await fetch(`${API_BASE}/api/events`, {
-        headers: {
-          "ngrok-skip-browser-warning": "true",
-          ...authHeaders(),
-          ...(lastLogId ? { "Last-Event-ID": String(lastLogId) } : {}),
-        },
+        headers: { ...authHeaders(), ...(lastLogId ? { "Last-Event-ID": String(lastLogId) } : {}) },
         signal: sseAbort.signal,
       });
 
-      if (res.status === 401) {
-        openConnect("Token salah atau diperlukan.");
-        return;
-      }
+      if (res.status === 401) { openConnect("Token salah atau diperlukan."); return; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       $("#chip-conn").hidden = true;
@@ -748,11 +564,7 @@
 
           buf = buf.slice(i + 2);
 
-          const data = block
-            .split("\n")
-            .filter((l) => l.startsWith("data:"))
-            .map((l) => l.slice(5).trim())
-            .join("");
+          const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
 
           if (!data) continue;
 
@@ -761,9 +573,7 @@
 
             lastLogId = entry.id;
             addLog(entry);
-          } catch {
-            /* abaikan baris rusak */
-          }
+          } catch { /* abaikan baris rusak */ }
         }
       }
     } catch (err) {
@@ -795,20 +605,11 @@
   });
 
   $("#term-input").addEventListener("keydown", (e) => {
-    if (e.key === "ArrowUp" && histIdx > 0) {
-      e.preventDefault();
-      e.target.value = cmdHistory[--histIdx];
-    }
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      e.target.value = cmdHistory[++histIdx] ?? "";
-      histIdx = Math.min(histIdx, cmdHistory.length);
-    }
+    if (e.key === "ArrowUp" && histIdx > 0) { e.preventDefault(); e.target.value = cmdHistory[--histIdx]; }
+    if (e.key === "ArrowDown") { e.preventDefault(); e.target.value = cmdHistory[++histIdx] ?? ""; histIdx = Math.min(histIdx, cmdHistory.length); }
   });
 
-  $("#btn-clear").addEventListener("click", () => {
-    termEl.innerHTML = "";
-  });
+  $("#btn-clear").addEventListener("click", () => { termEl.innerHTML = ""; });
 
   // ---------------------------------------------------------------
   // Menu GUI
@@ -838,9 +639,7 @@
     let data;
 
     try {
-      data = bot
-        ? await api(`/api/menu?bot=${encodeURIComponent(bot)}`)
-        : { open: false };
+      data = bot ? await api(`/api/menu?bot=${encodeURIComponent(bot)}`) : { open: false };
     } catch (err) {
       data = { open: false, error: err.message };
     }
@@ -851,13 +650,11 @@
     if (!data.open) {
       $("#menu-sub").textContent = bot ? `Bot ${bot}` : "Pilih bot";
       view.innerHTML = `<div class="empty"><strong>${esc(data.error || "Tidak ada menu yang terbuka.")}</strong><p class="muted">Menu muncul di sini saat bot membuka GUI, mis. lewat FixGens.</p><div class="btn-row"><button class="btn btn-sm btn-primary" type="button" data-cmd="market ${esc(bot)}">Buka /market untuk ${esc(bot || "bot")}</button><button class="btn btn-sm" type="button" data-cmd="fixgens ${esc(bot)}">Jalankan FixGens</button></div></div>`;
-      $("#menu-list").innerHTML =
-        '<li class="dim">Tidak ada menu terbuka.</li>';
+      $("#menu-list").innerHTML = '<li class="dim">Tidak ada menu terbuka.</li>';
       return;
     }
 
-    $("#menu-sub").innerHTML =
-      `Judul: <strong>${esc(data.title)}</strong> · bot <strong class="mono">${esc(bot)}</strong>`;
+    $("#menu-sub").innerHTML = `Judul: <strong>${esc(data.title)}</strong> · bot <strong class="mono">${esc(bot)}</strong>`;
 
     view.innerHTML = `
       <div class="gui">
@@ -870,12 +667,7 @@
     const items = data.slots.filter(Boolean);
 
     $("#menu-list").innerHTML = items.length
-      ? items
-          .map(
-            (it) =>
-              `<li><span class="mono dim">Slot ${it.slot}:</span> <span class="mono">${it.count}x</span> ${esc(it.displayName)}<span class="dim mono"> || ${esc(it.name)}</span></li>`,
-          )
-          .join("")
+      ? items.map((it) => `<li><span class="mono dim">Slot ${it.slot}:</span> <span class="mono">${it.count}x</span> ${esc(it.displayName)}<span class="dim mono"> || ${esc(it.name)}</span></li>`).join("")
       : '<li class="dim">Menu kosong.</li>';
   }
 
@@ -893,14 +685,11 @@
   $("#btn-menu-click").addEventListener("click", () => {
     const n = Number($("#menu-slot").value);
 
-    if (!Number.isInteger(n) || n < 1)
-      return toast("Isi nomor slot (mulai dari 1).", "err");
+    if (!Number.isInteger(n) || n < 1) return toast("Isi nomor slot (mulai dari 1).", "err");
 
     const after = val("#menu-after");
 
-    run(
-      `click ${val("#menu-bot")} ${n}${after === "keep" ? " keep" : after === "close" ? " close" : ""}`,
-    );
+    run(`click ${val("#menu-bot")} ${n}${after === "keep" ? " keep" : after === "close" ? " close" : ""}`);
     later(loadMenu, 900, 1800, 3000);
   });
 
@@ -920,12 +709,7 @@
     if (!n) return toast("Isi nomor slot.", "err");
 
     try {
-      renderItemInfo(
-        $("#menu-info"),
-        await api(
-          `/api/item?bot=${encodeURIComponent(val("#menu-bot"))}&q=${encodeURIComponent(n)}&menu=1`,
-        ),
-      );
+      renderItemInfo($("#menu-info"), await api(`/api/item?bot=${encodeURIComponent(val("#menu-bot"))}&q=${encodeURIComponent(n)}&menu=1`));
     } catch (err) {
       $("#menu-info").innerHTML = `<p class="err-text">${esc(err.message)}</p>`;
     }
@@ -956,32 +740,21 @@
     if (!changed("inv", [bot, data, invSel])) return;
 
     const bySlot = new Map(data.items.map((it) => [it.slot, it]));
-    const grid = (from, to) =>
-      Array.from({ length: to - from + 1 }, (_, i) =>
-        slotHtml(from + i, bySlot.get(from + i), invSel === from + i),
-      ).join("");
+    const grid = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => slotHtml(from + i, bySlot.get(from + i), invSel === from + i)).join("");
 
     $("#inv-main").innerHTML = grid(9, 35);
     $("#inv-hotbar").innerHTML = grid(36, 44);
     $("#inv-total").textContent = data.items.length;
-    $("#inv-note").textContent = data.error
-      ? `· ${data.error}`
-      : data.hasWindow
-        ? "· menu GUI terbuka, tutup dulu sebelum drop"
-        : "";
+    $("#inv-note").textContent = data.error ? `· ${data.error}` : data.hasWindow ? "· menu GUI terbuka, tutup dulu sebelum drop" : "";
 
     const rows = [...data.items].sort((a, b) => a.slot - b.slot);
 
     $("#inv-rows").innerHTML = rows.length
-      ? rows
-          .map(
-            (it) => `
+      ? rows.map((it) => `
         <tr><td class="mono">${it.slot}</td><td class="mono">${it.count}x</td>
         <td><span class="swatch" style="--c:${itemColor(it)}"></span>${esc(it.displayName)}</td>
         <td class="mono dim">${esc(it.name)}</td>
-        <td class="row-actions"><button class="btn btn-xs btn-ghost" type="button" data-info="${it.slot}">Info</button><button class="btn btn-xs btn-danger-ghost" type="button" data-drop="${it.slot}">Drop</button></td></tr>`,
-          )
-          .join("")
+        <td class="row-actions"><button class="btn btn-xs btn-ghost" type="button" data-info="${it.slot}">Info</button><button class="btn btn-xs btn-danger-ghost" type="button" data-drop="${it.slot}">Drop</button></td></tr>`).join("")
       : `<tr><td colspan="5" class="dim">${data.error ? esc(data.error) : "Inventory kosong."}</td></tr>`;
   }
 
@@ -994,12 +767,7 @@
     const menu = $("#info-menu").checked ? 1 : 0;
 
     try {
-      renderItemInfo(
-        out,
-        await api(
-          `/api/item?bot=${encodeURIComponent(val("#inv-bot"))}&q=${encodeURIComponent(q)}&menu=${menu}`,
-        ),
-      );
+      renderItemInfo(out, await api(`/api/item?bot=${encodeURIComponent(val("#inv-bot"))}&q=${encodeURIComponent(q)}&menu=${menu}`));
     } catch (err) {
       out.innerHTML = `<p class="err-text">${esc(err.message)}</p>`;
     }
@@ -1014,14 +782,8 @@
     loadInfo();
   }
 
-  $("#inv-main").addEventListener("click", (e) => {
-    const s = e.target.closest(".slot");
-    if (s) showSlotInfo(s.dataset.slot);
-  });
-  $("#inv-hotbar").addEventListener("click", (e) => {
-    const s = e.target.closest(".slot");
-    if (s) showSlotInfo(s.dataset.slot);
-  });
+  $("#inv-main").addEventListener("click", (e) => { const s = e.target.closest(".slot"); if (s) showSlotInfo(s.dataset.slot); });
+  $("#inv-hotbar").addEventListener("click", (e) => { const s = e.target.closest(".slot"); if (s) showSlotInfo(s.dataset.slot); });
 
   $("#inv-rows").addEventListener("click", (e) => {
     const info = e.target.closest("[data-info]");
@@ -1038,13 +800,8 @@
   });
 
   $("#btn-info").addEventListener("click", loadInfo);
-  $("#info-q").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") loadInfo();
-  });
-  $("#btn-inv-refresh").addEventListener("click", () => {
-    sig.inv = null;
-    loadInventory();
-  });
+  $("#info-q").addEventListener("keydown", (e) => { if (e.key === "Enter") loadInfo(); });
+  $("#btn-inv-refresh").addEventListener("click", () => { sig.inv = null; loadInventory(); });
 
   function dropCommand() {
     const bot = val("#inv-bot");
@@ -1056,14 +813,10 @@
   }
 
   function updateDropPreview() {
-    $("#drop-preview").textContent = val("#drop-q").trim()
-      ? dropCommand()
-      : "drop bot …";
+    $("#drop-preview").textContent = val("#drop-q").trim() ? dropCommand() : "drop bot …";
   }
 
-  ["#drop-q", "#drop-n", "#inv-bot"].forEach((s) =>
-    $(s).addEventListener("input", updateDropPreview),
-  );
+  ["#drop-q", "#drop-n", "#inv-bot"].forEach((s) => $(s).addEventListener("input", updateDropPreview));
 
   $("#btn-drop").addEventListener("click", () => {
     const q = val("#drop-q").trim();
@@ -1071,25 +824,13 @@
 
     if (!q) return toast("Isi nama item atau nomor slot.", "err");
     if (n && !/^\d+$/.test(n)) return toast("Jumlah harus angka.", "err");
-    if (!confirm(`Buang ${n || "seluruh stack"} ${q} dari ${val("#inv-bot")}?`))
-      return;
+    if (!confirm(`Buang ${n || "seluruh stack"} ${q} dari ${val("#inv-bot")}?`)) return;
 
     run(dropCommand());
-    later(
-      () => {
-        sig.inv = null;
-        loadInventory();
-      },
-      1500,
-      4000,
-    );
+    later(() => { sig.inv = null; loadInventory(); }, 1500, 4000);
   });
 
-  $("#inv-bot").addEventListener("change", () => {
-    sig.inv = null;
-    invSel = 0;
-    loadInventory();
-  });
+  $("#inv-bot").addEventListener("change", () => { sig.inv = null; invSel = 0; loadInventory(); });
 
   // ---------------------------------------------------------------
   // Aksi bot, login, chat, island, fixgens, exit
@@ -1103,73 +844,39 @@
     const bot = btn.closest("[data-bot]").dataset.bot;
 
     switch (btn.dataset.act) {
-      case "login":
-        run(`login ${bot}`);
-        break;
-      case "fix":
-        run(`fixgens ${bot}`);
-        break;
-      case "exit":
-        run(`exit ${bot}`);
-        break;
+      case "login": run(`login ${bot}`); break;
+      case "fix": run(`fixgens ${bot}`); break;
+      case "exit": run(`exit ${bot}`); break;
+      case "rcstop": run(`reconnect stop ${bot}`); break;
       case "chat":
-        $("#chat-bot").value = bot;
-        $("#chat-bot").dataset.touched = 1;
-        setPage("chat");
-        $("#chat-msg").focus();
+        $("#chat-bot").value = bot; $("#chat-bot").dataset.touched = 1;
+        setPage("chat"); $("#chat-msg").focus();
         break;
       case "inv":
-        $("#inv-bot").value = bot;
-        $("#inv-bot").dataset.touched = 1;
+        $("#inv-bot").value = bot; $("#inv-bot").dataset.touched = 1;
         setPage("inv");
         break;
       default:
     }
   });
 
-  $("#btn-login-one").addEventListener("click", () =>
-    run(`login ${val("#login-bot")}`),
-  );
-  $("#login-bot").addEventListener("change", () => {
-    sig.loginSteps = null;
-    renderLogin();
-  });
-  $("#fix-bot").addEventListener("change", () => {
-    sig.fixSteps = null;
-    renderFix();
-  });
+  $("#btn-login-one").addEventListener("click", () => run(`login ${val("#login-bot")}`));
+  $("#login-bot").addEventListener("change", () => { sig.loginSteps = null; renderLogin(); });
+  $("#fix-bot").addEventListener("change", () => { sig.fixSteps = null; renderFix(); });
 
-  $("#btn-exit-one").addEventListener("click", () =>
-    run(`exit ${val("#exit-bot")}`),
-  );
-  $("#btn-exit-all").addEventListener("click", () => {
-    if (confirm("Putuskan koneksi semua bot?")) run("exit all");
-  });
+  $("#btn-exit-one").addEventListener("click", () => run(`exit ${val("#exit-bot")}`));
+  $("#btn-exit-all").addEventListener("click", () => { if (confirm("Putuskan koneksi semua bot?")) run("exit all"); });
 
-  $("#btn-isc").addEventListener("click", () =>
-    run(`is-chat${botQuery(val("#isc-bot"))}`),
-  );
-  $("#btn-is").addEventListener("click", () =>
-    run(`is${botQuery(val("#is-bot"))}`),
-  );
-  $("#btn-fix").addEventListener("click", () =>
-    run(`fixgens${botQuery(val("#fix-bot"))}`),
-  );
+  $("#btn-isc").addEventListener("click", () => run(`is-chat${botQuery(val("#isc-bot"))}`));
+  $("#btn-is").addEventListener("click", () => run(`is${botQuery(val("#is-bot"))}`));
+  $("#btn-fix").addEventListener("click", () => run(`fixgens${botQuery(val("#fix-bot"))}`));
 
   function chatCommand() {
-    return `chat ${val("#chat-bot")} "${
-      val("#chat-msg")
-        .replace(/\s*[\r\n]+\s*/g, " ")
-        .trim() || "…"
-    }"`;
+    return `chat ${val("#chat-bot")} "${val("#chat-msg").replace(/\s*[\r\n]+\s*/g, " ").trim() || "…"}"`;
   }
 
-  $("#chat-msg").addEventListener("input", () => {
-    $("#chat-preview").textContent = chatCommand();
-  });
-  $("#chat-bot").addEventListener("change", () => {
-    $("#chat-preview").textContent = chatCommand();
-  });
+  $("#chat-msg").addEventListener("input", () => { $("#chat-preview").textContent = chatCommand(); });
+  $("#chat-bot").addEventListener("change", () => { $("#chat-preview").textContent = chatCommand(); });
 
   function sendChat() {
     const msg = val("#chat-msg").trim();
@@ -1182,9 +889,7 @@
   }
 
   $("#btn-chat-send").addEventListener("click", sendChat);
-  $("#chat-msg").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) sendChat();
-  });
+  $("#chat-msg").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) sendChat(); });
 
   $("#wz-start").addEventListener("click", () => run("/chat"));
 
@@ -1200,25 +905,15 @@
   });
 
   $("#wz-cancel").addEventListener("click", async () => {
-    try {
-      await api("/api/chat/cancel", { method: "POST", body: {} });
-    } catch (err) {
-      toast(err.message, "err");
-    }
+    try { await api("/api/chat/cancel", { method: "POST", body: {} }); } catch (err) { toast(err.message, "err"); }
     refreshState();
   });
 
   ["menu-bot", "inv-bot", "chat-bot", "login-bot"].forEach((id) => {
-    $(`#${id}`).addEventListener("change", (e) => {
-      e.target.dataset.touched = 1;
-    });
+    $(`#${id}`).addEventListener("change", (e) => { e.target.dataset.touched = 1; });
   });
 
-  $("#menu-bot").addEventListener("change", () => {
-    sig.menu = null;
-    menuSel = 0;
-    loadMenu();
-  });
+  $("#menu-bot").addEventListener("change", () => { sig.menu = null; menuSel = 0; loadMenu(); });
 
   // Tombol umum: data-cmd (jalankan) dan data-goto (pindah halaman)
   document.addEventListener("click", (e) => {
@@ -1244,23 +939,14 @@
   let cfg = null;
 
   function renderTags() {
-    $("#cfg-tags").innerHTML = val("#c-bots")
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const online = /:(microsoft|online)$/i.test(entry);
-        const eq = entry.indexOf("=");
-        const email = (eq > 0 ? entry.slice(eq + 1) : entry).replace(
-          /:(microsoft|online|offline)$/i,
-          "",
-        );
-        const alias =
-          eq > 0 ? entry.slice(0, eq) : online ? email.split("@")[0] : email;
+    $("#cfg-tags").innerHTML = val("#c-bots").split(",").map((x) => x.trim()).filter(Boolean).map((entry) => {
+      const online = /:(microsoft|online)$/i.test(entry);
+      const eq = entry.indexOf("=");
+      const email = (eq > 0 ? entry.slice(eq + 1) : entry).replace(/:(microsoft|online|offline)$/i, "");
+      const alias = eq > 0 ? entry.slice(0, eq) : online ? email.split("@")[0] : email;
 
-        return `<span class="tag ${online ? "tag-ms" : ""}">${esc(alias)}<small>${online ? "online" : "offline"}</small></span>`;
-      })
-      .join("");
+      return `<span class="tag ${online ? "tag-ms" : ""}">${esc(alias)}<small>${online ? "online" : "offline"}</small></span>`;
+    }).join("");
   }
 
   async function loadConfig() {
@@ -1276,14 +962,10 @@
 
     const locked = cfg.editable === false;
 
-    $$("#cfg-form input, #cfg-form button[type=submit]").forEach((el) => {
-      el.disabled = locked;
-    });
+    $$("#cfg-form input, #cfg-form button[type=submit]").forEach((el) => { el.disabled = locked; });
     $("#cfg-locked").hidden = !locked;
     $("#c-pass").value = "";
-    $("#cfg-pass-state").textContent = cfg.passwordSet
-      ? "tersimpan (disembunyikan)"
-      : "belum diatur";
+    $("#cfg-pass-state").textContent = cfg.passwordSet ? "tersimpan (disembunyikan)" : "belum diatur";
     renderTags();
   }
 
@@ -1296,10 +978,7 @@
     const body = {
       host: val("#c-host"),
       port: Number(val("#c-port")),
-      usernames: val("#c-bots")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
+      usernames: val("#c-bots").split(",").map((s) => s.trim()).filter(Boolean),
     };
 
     if (val("#c-pass")) body.password = val("#c-pass");
@@ -1318,108 +997,51 @@
   // ---------------------------------------------------------------
 
   const CMDS = [
-    [
-      "Login",
-      [
-        [
-          "login all",
-          "Hubungkan dan login semua bot secara berurutan (jeda 3 detik antar-akun).",
-        ],
-        ["login botName", "Hubungkan dan login satu bot."],
-      ],
-    ],
-    [
-      "Chat & Island",
-      [
-        [
-          "/chat",
-          "Mode chat interaktif: meminta username bot, lalu isi pesan.",
-        ],
-        [
-          'chat botName "isi pesan"',
-          "Kirim pesan langsung lewat bot terpilih (pesan wajib diapit tanda kutip).",
-        ],
-        [
-          "is-chat [botName]",
-          "Kirim /is chat ke semua bot yang selesai login, atau ke satu bot.",
-        ],
-        ["is [botName]", "Kirim /is ke semua bot atau satu bot."],
-      ],
-    ],
-    [
-      "FixGens & Menu GUI",
-      [
-        ["fixgens [botName]", "Buka menu FixGens lalu pilih slot ke-14."],
-        [
-          "click botName 14",
-          "Klik slot ke-14 pada menu GUI yang sedang terbuka (slot mulai dari 1). Menu /market tetap terbuka, menu lain ditutup.",
-        ],
-        ["click botName 14 keep", "Klik slot dan biarkan menu tetap terbuka."],
-        ["click botName 14 close", "Klik slot lalu tutup menu."],
-        ["close botName", "Tutup menu GUI yang sedang terbuka."],
-      ],
-    ],
-    [
-      "Market (kotak misteri)",
-      [
-        [
-          "market [botName]",
-          "Kirim /market lalu buka menunya. Klik slot untuk membuka item asli; menu tidak ditutup otomatis dan perubahan slot dicetak.",
-        ],
-      ],
-    ],
-    [
-      "Inventory",
-      [
-        [
-          "inventory / inv [botName]",
-          "Tampilkan inventory semua bot online atau satu bot.",
-        ],
-        [
-          "drop botName grass_block",
-          "Buang seluruh jumlah item pada stack yang cocok.",
-        ],
-        ["drop botName grass_block 32", "Buang 32 item dari stack yang cocok."],
-        [
-          'drop botName "Nama Item" 16',
-          "Cari berdasarkan nama tampilan, buang jumlah tertentu.",
-        ],
-      ],
-    ],
-    [
-      "Info item",
-      [
-        ["info botName 36", "Info item pada slot inventory nomor 36."],
-        [
-          "info botName grass_block",
-          "Cari item berdasarkan nama internal atau nama tampilan.",
-        ],
-        [
-          "info botName menu 14",
-          "Info item pada slot ke-14 di menu GUI yang terbuka.",
-        ],
-        ["info botName 36 raw", "Data mentah komponen dan NBT item."],
-      ],
-    ],
-    [
-      "Status & koneksi",
-      [
-        ["status", "Tampilkan status seluruh bot."],
-        ["exit botName", "Putuskan koneksi satu bot."],
-        [
-          "exit all / exit",
-          "Putuskan semua bot secara berurutan (jeda 1 detik).",
-        ],
-      ],
-    ],
+    ["Login", [
+      ["login all", "Hubungkan dan login semua bot secara berurutan (beberapa akun berjalan paralel, diatur LOGIN_CONCURRENCY)."],
+      ["login botName", "Hubungkan dan login satu bot."],
+    ]],
+    ["Chat & Island", [
+      ["/chat", "Mode chat interaktif: meminta username bot, lalu isi pesan."],
+      ['chat botName "isi pesan"', "Kirim pesan langsung lewat bot terpilih (pesan wajib diapit tanda kutip)."],
+      ["is-chat [botName]", "Kirim /is chat ke semua bot yang selesai login, atau ke satu bot."],
+      ["is [botName]", "Kirim /is ke semua bot atau satu bot."],
+    ]],
+    ["FixGens & Menu GUI", [
+      ["fixgens [botName]", "Buka menu FixGens lalu pilih slot ke-14."],
+      ["click botName 14", "Klik slot ke-14 pada menu GUI yang sedang terbuka (slot mulai dari 1). Menu /market tetap terbuka, menu lain ditutup."],
+      ["click botName 14 keep", "Klik slot dan biarkan menu tetap terbuka."],
+      ["click botName 14 close", "Klik slot lalu tutup menu."],
+      ["close botName", "Tutup menu GUI yang sedang terbuka."],
+    ]],
+    ["Market (kotak misteri)", [
+      ["market [botName]", "Kirim /market lalu buka menunya. Klik slot untuk membuka item asli; menu tidak ditutup otomatis dan perubahan slot dicetak."],
+    ]],
+    ["Inventory", [
+      ["inventory / inv [botName]", "Tampilkan inventory semua bot online atau satu bot."],
+      ["drop botName grass_block", "Buang seluruh jumlah item pada stack yang cocok."],
+      ["drop botName grass_block 32", "Buang 32 item dari stack yang cocok."],
+      ['drop botName "Nama Item" 16', "Cari berdasarkan nama tampilan, buang jumlah tertentu."],
+    ]],
+    ["Info item", [
+      ["info botName 36", "Info item pada slot inventory nomor 36."],
+      ["info botName grass_block", "Cari item berdasarkan nama internal atau nama tampilan."],
+      ["info botName menu 14", "Info item pada slot ke-14 di menu GUI yang terbuka."],
+      ["info botName 36 raw", "Data mentah komponen dan NBT item."],
+    ]],
+    ["Status & koneksi", [
+      ["status", "Tampilkan status seluruh bot."],
+      ["reconnect", "Lihat status auto reconnect semua bot."],
+      ["reconnect stop botName|all", "Hentikan percobaan auto reconnect."],
+      ["exit botName", "Putuskan koneksi satu bot."],
+      ["exit all / exit", "Putuskan semua bot secara berurutan (jeda 1 detik)."],
+    ]],
   ];
 
-  $("#cmd-grid").innerHTML = CMDS.map(
-    ([title, rows]) => `
+  $("#cmd-grid").innerHTML = CMDS.map(([title, rows]) => `
     <section class="card"><h3 class="card-title">${esc(title)}</h3><div class="cmd-list">
       ${rows.map(([c, d]) => `<div class="cmd"><button class="cmd-code" type="button" data-copy="${esc(c)}" title="Klik untuk menyalin"><code>${esc(c)}</code></button><p>${esc(d)}</p></div>`).join("")}
-    </div></section>`,
-  ).join("");
+    </div></section>`).join("");
 
   $("#cmd-grid").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-copy]");
@@ -1441,41 +1063,19 @@
   function onPage(p) {
     page = p;
 
-    try {
-      history.replaceState(null, "", `#${p}`);
-    } catch {
-      /* abaikan */
-    }
+    try { history.replaceState(null, "", `#${p}`); } catch { /* abaikan */ }
 
     $("#dock").hidden = p === "term" || !dockLines.length;
 
-    if (p === "inv") {
-      sig.inv = null;
-      loadInventory();
-    }
-    if (p === "menu") {
-      autoPickMenuBot();
-      sig.menu = null;
-      loadMenu();
-    }
+    if (p === "inv") { sig.inv = null; loadInventory(); }
+    if (p === "menu") { autoPickMenuBot(); sig.menu = null; loadMenu(); }
     if (p === "cfg") loadConfig();
-    if (p === "login") {
-      sig.queue = sig.loginSteps = null;
-      renderLogin();
-    }
-    if (p === "fix") {
-      sig.fixSteps = null;
-      renderFix();
-    }
-    if (p === "term") {
-      termEl.scrollTop = termEl.scrollHeight;
-      $("#term-input").focus({ preventScroll: true });
-    }
+    if (p === "login") { sig.queue = sig.loginSteps = null; renderLogin(); }
+    if (p === "fix") { sig.fixSteps = null; renderFix(); }
+    if (p === "term") { termEl.scrollTop = termEl.scrollHeight; $("#term-input").focus({ preventScroll: true }); }
   }
 
-  PAGES.forEach((p) =>
-    $(`#r-${p}`).addEventListener("change", () => onPage(p)),
-  );
+  PAGES.forEach((p) => $(`#r-${p}`).addEventListener("change", () => onPage(p)));
 
   // ---------------------------------------------------------------
   // Dialog koneksi (UI di-host online, bot tetap lokal)
@@ -1527,14 +1127,8 @@
       return;
     }
 
-    if (
-      base &&
-      location.protocol === "https:" &&
-      /^http:\/\//i.test(base) &&
-      !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(base)
-    ) {
-      err.textContent =
-        "Halaman ini memakai HTTPS, jadi browser memblokir alamat http://. Gunakan alamat https:// dari tunnel.";
+    if (base && location.protocol === "https:" && /^http:\/\//i.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(base)) {
+      err.textContent = "Halaman ini memakai HTTPS, jadi browser memblokir alamat http://. Gunakan alamat https:// dari tunnel.";
       err.hidden = false;
       return;
     }
@@ -1542,12 +1136,8 @@
     $("#cn-go").disabled = true;
 
     try {
-      const res = await fetch(`${base}/api/state`, {
-        headers: {
-          "ngrok-skip-browser-warning": "true",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
+      const res = await fetch(`${base}/api/state`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+
       if (res.status === 401) throw new Error("Token salah.");
       if (!res.ok) throw new Error(`Server menjawab HTTP ${res.status}.`);
 
@@ -1558,10 +1148,9 @@
 
       location.reload();
     } catch (ex) {
-      err.textContent =
-        ex instanceof TypeError
-          ? "Tidak bisa menghubungi server. Cek alamat/tunnel, dan pastikan alamat halaman ini ada di WEB_ORIGINS."
-          : ex.message;
+      err.textContent = ex instanceof TypeError
+        ? "Tidak bisa menghubungi server. Cek alamat/tunnel, dan pastikan alamat halaman ini ada di WEB_ORIGINS."
+        : ex.message;
       err.hidden = false;
     } finally {
       $("#cn-go").disabled = false;
@@ -1584,10 +1173,6 @@
     refreshState();
   }
 
-  setInterval(() => {
-    if (API_BASE || isLocalHost) refreshState();
-  }, 1500);
-  setInterval(() => {
-    if (page === "inv" && !document.hidden) loadInventory();
-  }, 4000);
+  setInterval(() => { if (API_BASE || isLocalHost) refreshState(); }, 1500);
+  setInterval(() => { if (page === "inv" && !document.hidden) loadInventory(); }, 4000);
 })();

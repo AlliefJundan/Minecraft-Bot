@@ -137,7 +137,7 @@
       <div class="grid-2">
         <section class="card">
           <div class="card-head">
-            <div><h2 class="card-title">Login berurutan</h2><p class="muted"><code>login all</code> memproses akun satu per satu, jeda 3 detik antar-akun.</p></div>
+            <div><h2 class="card-title">Login berurutan</h2><p class="muted"><code>login all</code> memproses beberapa akun sekaligus (<code>LOGIN_CONCURRENCY</code>, default 3) dengan jeda start antar-koneksi (<code>LOGIN_STAGGER_SECONDS</code>).</p></div>
             <span class="pill pill-logging" id="login-run" hidden><i></i>Berjalan</span>
           </div>
           <ol class="queue" id="queue"></ol>
@@ -158,9 +158,9 @@
           <h3 class="sub">Urutan proses <span class="mono" id="login-steps-for"></span></h3>
           <ol class="steps" id="login-steps">
             <li><b>1</b><div><strong>Tunggu spawn</strong><small>Timeout 60 detik</small></div></li>
-            <li><b>2</b><div><strong>Kirim <code>/login</code></strong><small>Password dari <code>MC_PASSWORD</code> · jeda 5 detik</small></div></li>
-            <li><b>3</b><div><strong>Pindah ke Tycoon</strong><small><code>/move tycoon</code> · jeda 6 detik</small></div></li>
-            <li><b>4</b><div><strong>Buka Island</strong><small><code>/is</code> · jeda 2 detik → <em>loggedIn</em></small></div></li>
+            <li><b>2</b><div><strong>Kirim <code>/login</code></strong><small>Password dari <code>MC_PASSWORD</code> · jeda <code>LOGIN_DELAY_SECONDS</code>, default 5</small></div></li>
+            <li><b>3</b><div><strong>Pindah ke Tycoon</strong><small><code>/move tycoon</code> · jeda <code>MOVE_DELAY_SECONDS</code>, default 6</small></div></li>
+            <li><b>4</b><div><strong>Buka Island</strong><small><code>/is</code> · jeda <code>ISLAND_DELAY_SECONDS</code>, default 2 → <em>loggedIn</em></small></div></li>
           </ol>
         </section>
       </div>

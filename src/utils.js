@@ -8,6 +8,19 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Memberi jarak antar-awal koneksi baru (login massal maupun reconnect),
+// agar server tidak menolak koneksi beruntun dari IP yang sama.
+let nextStartAt = 0;
+
+async function reserveStart(spacingMs) {
+  const now = Date.now();
+  const slot = Math.max(now, nextStartAt);
+
+  nextStartAt = slot + spacingMs;
+
+  if (slot > now) await sleep(slot - now);
+}
+
 function getUsername(name) {
   return usernames.find(
     (username) => username.toLowerCase() === name?.toLowerCase(),
@@ -70,4 +83,4 @@ function getItemName(item) {
   return item.displayName || item.name;
 }
 
-module.exports = { sleep, getUsername, getItemName };
+module.exports = { sleep, reserveStart, getUsername, getItemName };

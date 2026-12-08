@@ -11,22 +11,11 @@ const path = require("path");
 const util = require("util");
 const crypto = require("crypto");
 
-const {
-  usernames,
-  HOST,
-  PORT,
-  getAccount,
-  parseAccounts,
-} = require("./config");
+const { usernames, HOST, PORT, getAccount, parseAccounts } = require("./config");
 const { bots, botStatus, openWindows } = require("./state");
 const { getItemName } = require("./utils");
 const { runCommand } = require("./terminal");
-const {
-  MAX_PAUSED_MESSAGES,
-  getPausedCount,
-  isChatPaused,
-  isOutputPaused,
-} = require("./output");
+const { MAX_PAUSED_MESSAGES, getPausedCount, isChatPaused, isOutputPaused } = require("./output");
 const {
   getChatStage,
   handleChatInput,
@@ -34,6 +23,8 @@ const {
   cancelChatInput,
 } = require("./chat-input");
 const { isLoginAllRunning } = require("./login");
+const reconnect = require("./reconnect");
+const { AUTO_RECONNECT, RECONNECT_GIVE_UP_MINUTES, LOGIN_CONCURRENCY, LOGIN_STAGGER_MS } = require("./config");
 const { readItemData, toText, stringify } = require("./item-info");
 
 const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
@@ -132,14 +123,21 @@ function describeBot(username) {
     label = "Menghubungkan / Offline";
   }
 
-  const msa =
-    status?.msa && status.msa.expiresAt > Date.now()
-      ? { code: status.msa.code, uri: status.msa.uri }
-      : null;
+  const rc = reconnect.getInfo(username);
+
+  if (rc?.state === "retry") {
+    kind = "wait";
+    label = `Menyambung ulang (#${rc.attempt})`;
+  } else if (rc?.state === "stopped" && !bot) {
+    label = "Reconnect dihentikan";
+  }
+
+  const msa = status?.msa && status.msa.expiresAt > Date.now() ? { code: status.msa.code, uri: status.msa.uri } : null;
 
   return {
     name: username,
     auth: getAccount(username)?.auth || "offline",
+    reconnect: rc,
     msa,
     kind,
     label,
@@ -173,11 +171,7 @@ function windowInfo(username) {
 
   const size = containerSize(window);
 
-  return {
-    title: windowTitle(window),
-    size,
-    cols: size % 9 === 0 ? 9 : Math.min(size, 9),
-  };
+  return { title: windowTitle(window), size, cols: size % 9 === 0 ? 9 : Math.min(size, 9) };
 }
 
 function getState() {
@@ -186,6 +180,12 @@ function getState() {
   return {
     server: { host: HOST, port: PORT },
     remote: Boolean(WEB_TOKEN),
+    settings: {
+      autoReconnect: AUTO_RECONNECT,
+      giveUpMinutes: RECONNECT_GIVE_UP_MINUTES,
+      loginConcurrency: LOGIN_CONCURRENCY,
+      loginStaggerSeconds: LOGIN_STAGGER_MS / 1000,
+    },
     bots: usernames.map(describeBot),
     paused: isOutputPaused(),
     pause: { chat: isChatPaused(), menus: menuBots },
@@ -197,16 +197,13 @@ function getState() {
 }
 
 function requireOnlineBot(name) {
-  const username = usernames.find(
-    (u) => u.toLowerCase() === String(name || "").toLowerCase(),
-  );
+  const username = usernames.find((u) => u.toLowerCase() === String(name || "").toLowerCase());
 
   if (!username) throw new HttpError(404, "Nama bot tidak ditemukan.");
 
   const bot = bots[username];
 
-  if (!bot || !bot.player)
-    throw new HttpError(409, `[${username}] Bot belum online.`);
+  if (!bot || !bot.player) throw new HttpError(409, `[${username}] Bot belum online.`);
 
   return { username, bot };
 }
@@ -253,15 +250,11 @@ function getItemInfo(name, query, fromMenu) {
   const { username, bot } = requireOnlineBot(name);
   const window = openWindows[username];
 
-  const q = String(query || "")
-    .trim()
-    .replace(/^"|"$/g, "")
-    .toLowerCase();
+  const q = String(query || "").trim().replace(/^"|"$/g, "").toLowerCase();
 
   if (!q) throw new HttpError(400, "Isi nomor slot atau nama item.");
 
-  if (fromMenu && !window)
-    throw new HttpError(409, `[${username}] Tidak ada menu yang terbuka.`);
+  if (fromMenu && !window) throw new HttpError(409, `[${username}] Tidak ada menu yang terbuka.`);
 
   const entries = fromMenu
     ? window.slots.map((item, i) => ({ item, slot: i + 1 }))
@@ -273,14 +266,10 @@ function getItemInfo(name, query, fromMenu) {
     if (!item) return false;
     if (isNumber) return slot === Number(q);
 
-    return (
-      item.name.toLowerCase() === q ||
-      getItemName(item).toLowerCase().includes(q)
-    );
+    return item.name.toLowerCase() === q || getItemName(item).toLowerCase().includes(q);
   });
 
-  if (!matches.length)
-    throw new HttpError(404, `[${username}] Item tidak ditemukan.`);
+  if (!matches.length) throw new HttpError(404, `[${username}] Item tidak ditemukan.`);
 
   return {
     username,
@@ -308,10 +297,7 @@ function quoteEnv(value) {
   if (!value.includes("'")) return `'${value}'`;
   if (!value.includes("`")) return `\`${value}\``;
 
-  throw new HttpError(
-    400,
-    "Password tidak boleh memuat tanda kutip ganda, tunggal, dan backtick sekaligus.",
-  );
+  throw new HttpError(400, "Password tidak boleh memuat tanda kutip ganda, tunggal, dan backtick sekaligus.");
 }
 
 function getConfig() {
@@ -319,10 +305,7 @@ function getConfig() {
     host: HOST || "",
     port: PORT || 25565,
     usernames,
-    accounts: usernames.map((name) => ({
-      name,
-      auth: getAccount(name)?.auth || "offline",
-    })),
+    accounts: usernames.map((name) => ({ name, auth: getAccount(name)?.auth || "offline" })),
     accountsRaw: process.env.BOT_USERNAMES || "",
     passwordSet: Boolean(process.env.MC_PASSWORD),
     envExists: fs.existsSync(ENV_FILE()),
@@ -332,10 +315,7 @@ function getConfig() {
 
 function saveConfig(body) {
   if (WEB_TOKEN && !ALLOW_CONFIG) {
-    throw new HttpError(
-      403,
-      "Mengubah konfigurasi dari jarak jauh dinonaktifkan (set WEB_ALLOW_CONFIG=1 untuk mengizinkan).",
-    );
+    throw new HttpError(403, "Mengubah konfigurasi dari jarak jauh dinonaktifkan (set WEB_ALLOW_CONFIG=1 untuk mengizinkan).");
   }
 
   const updates = {};
@@ -343,8 +323,7 @@ function saveConfig(body) {
   if (typeof body.host === "string") {
     const host = body.host.trim();
 
-    if (!host || /\s/.test(host))
-      throw new HttpError(400, "MC_HOST tidak valid.");
+    if (!host || /\s/.test(host)) throw new HttpError(400, "MC_HOST tidak valid.");
 
     updates.MC_HOST = host;
   }
@@ -375,14 +354,12 @@ function saveConfig(body) {
 
   // Password kosong = tidak diubah
   if (typeof body.password === "string" && body.password !== "") {
-    if (/[\r\n]/.test(body.password))
-      throw new HttpError(400, "Password tidak boleh berisi baris baru.");
+    if (/[\r\n]/.test(body.password)) throw new HttpError(400, "Password tidak boleh berisi baris baru.");
 
     updates.MC_PASSWORD = quoteEnv(body.password);
   }
 
-  if (!Object.keys(updates).length)
-    throw new HttpError(400, "Tidak ada perubahan.");
+  if (!Object.keys(updates).length) throw new HttpError(400, "Tidak ada perubahan.");
 
   let lines = [];
 
@@ -413,9 +390,7 @@ function saveConfig(body) {
 
   fs.writeFileSync(ENV_FILE(), lines.join("\n") + "\n", { mode: 0o600 });
 
-  console.log(
-    "[WEB] Konfigurasi .env disimpan. Restart aplikasi agar berlaku.",
-  );
+  console.log("[WEB] Konfigurasi .env disimpan. Restart aplikasi agar berlaku.");
 
   return { ok: true, restartRequired: true };
 }
@@ -453,11 +428,7 @@ function readBody(req) {
 
     req.on("end", () => {
       try {
-        resolve(
-          chunks.length
-            ? JSON.parse(Buffer.concat(chunks).toString("utf8"))
-            : {},
-        );
+        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {});
       } catch {
         reject(new HttpError(400, "JSON tidak valid."));
       }
@@ -468,11 +439,7 @@ function readBody(req) {
 }
 
 function clientKey(req) {
-  const fwd = String(
-    req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || "",
-  )
-    .split(",")[0]
-    .trim();
+  const fwd = String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || "").split(",")[0].trim();
 
   return fwd || req.socket.remoteAddress || "?";
 }
@@ -482,43 +449,29 @@ function clientKey(req) {
 // tetapi Origin harus sama dengan server ini atau ada di WEB_ORIGINS.
 function checkOrigin(req, port) {
   const host = String(req.headers.host || "").toLowerCase();
-  const origin = String(req.headers.origin || "")
-    .toLowerCase()
-    .replace(/\/+$/, "");
+  const origin = String(req.headers.origin || "").toLowerCase().replace(/\/+$/, "");
 
   if (!WEB_TOKEN) {
-    if (
-      !new RegExp(`^(localhost|127\\.0\\.0\\.1|\\[::1\\]):${port}$`).test(host)
-    ) {
+    if (!new RegExp(`^(localhost|127\\.0\\.0\\.1|\\[::1\\]):${port}$`).test(host)) {
       throw new HttpError(403, "Host tidak diizinkan.");
     }
 
-    if (origin && origin !== `http://${host}`)
-      throw new HttpError(403, "Origin tidak diizinkan.");
+    if (origin && origin !== `http://${host}`) throw new HttpError(403, "Origin tidak diizinkan.");
 
     return;
   }
 
-  if (
-    origin &&
-    origin.replace(/^https?:\/\//, "") !== host &&
-    !ALLOWED_ORIGINS.includes(origin)
-  ) {
+  if (origin && origin.replace(/^https?:\/\//, "") !== host && !ALLOWED_ORIGINS.includes(origin)) {
     throw new HttpError(403, "Origin tidak diizinkan.");
   }
 }
 
 function applyCors(req, res) {
-  const origin = String(req.headers.origin || "")
-    .toLowerCase()
-    .replace(/\/+$/, "");
+  const origin = String(req.headers.origin || "").toLowerCase().replace(/\/+$/, "");
 
   if (WEB_TOKEN && origin && ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
-    res.setHeader(
-      "Access-Control-Allow-Headers",
-      "Authorization, Content-Type, Last-Event-ID, ngrok-skip-browser-warning",
-    );
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Last-Event-ID");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Max-Age", "600");
     res.setHeader("Vary", "Origin");
@@ -546,10 +499,7 @@ function authorize(req) {
     if (rec && now - rec.since > AUTH_WINDOW_MS) authFailures.delete(key);
 
     if ((authFailures.get(key)?.count || 0) >= limit) {
-      throw new HttpError(
-        429,
-        "Terlalu banyak percobaan gagal. Coba lagi sebentar.",
-      );
+      throw new HttpError(429, "Terlalu banyak percobaan gagal. Coba lagi sebentar.");
     }
   }
 
@@ -560,10 +510,7 @@ function authorize(req) {
     for (const [key] of buckets) {
       const cur = authFailures.get(key);
 
-      authFailures.set(key, {
-        count: (cur?.count || 0) + 1,
-        since: cur?.since || now,
-      });
+      authFailures.set(key, { count: (cur?.count || 0) + 1, since: cur?.since || now });
     }
 
     throw new HttpError(401, "Token salah atau belum diisi.");
@@ -576,8 +523,7 @@ function serveStatic(req, res, pathname) {
   const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
   const file = path.resolve(PUBLIC_DIR, rel);
 
-  if (!file.startsWith(PUBLIC_DIR + path.sep))
-    throw new HttpError(403, "Dilarang.");
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) throw new HttpError(403, "Dilarang.");
 
   let data;
 
@@ -605,8 +551,7 @@ function handleEvents(req, res) {
   const lastId = Number(req.headers["last-event-id"]) || 0;
 
   for (const entry of logBuffer) {
-    if (entry.id > lastId)
-      res.write(`id: ${entry.id}\ndata: ${JSON.stringify(entry)}\n\n`);
+    if (entry.id > lastId) res.write(`id: ${entry.id}\ndata: ${JSON.stringify(entry)}\n\n`);
   }
 
   res.write(": terhubung\n\n");
@@ -629,7 +574,6 @@ async function route(req, res, port) {
   applyCors(req, res);
 
   if (method === "OPTIONS") {
-    applyCors(req, res);
     res.writeHead(204);
     return res.end();
   }
@@ -641,11 +585,9 @@ async function route(req, res, port) {
 
   authorize(req);
 
-  if (method === "GET" && pathname === "/api/events")
-    return handleEvents(req, res);
+  if (method === "GET" && pathname === "/api/events") return handleEvents(req, res);
 
-  if (method === "GET" && pathname === "/api/state")
-    return sendJson(res, 200, getState());
+  if (method === "GET" && pathname === "/api/state") return sendJson(res, 200, getState());
 
   if (method === "GET" && pathname === "/api/inventory") {
     return sendJson(res, 200, getInventory(searchParams.get("bot")));
@@ -659,16 +601,11 @@ async function route(req, res, port) {
     return sendJson(
       res,
       200,
-      getItemInfo(
-        searchParams.get("bot"),
-        searchParams.get("q"),
-        searchParams.get("menu") === "1",
-      ),
+      getItemInfo(searchParams.get("bot"), searchParams.get("q"), searchParams.get("menu") === "1"),
     );
   }
 
-  if (method === "GET" && pathname === "/api/config")
-    return sendJson(res, 200, getConfig());
+  if (method === "GET" && pathname === "/api/config") return sendJson(res, 200, getConfig());
 
   if (method === "POST" && pathname === "/api/config") {
     return sendJson(res, 200, saveConfig(await readBody(req)));
@@ -680,17 +617,13 @@ async function route(req, res, port) {
 
   if (method === "POST" && pathname === "/api/command") {
     const body = await readBody(req);
-    const command = String(body.command ?? "")
-      .replace(/[\r\n]+/g, " ")
-      .trim();
+    const command = String(body.command ?? "").replace(/[\r\n]+/g, " ").trim();
 
     if (!command) throw new HttpError(400, "Perintah kosong.");
-    if (command.length > 1000)
-      throw new HttpError(400, "Perintah terlalu panjang.");
+    if (command.length > 1000) throw new HttpError(400, "Perintah terlalu panjang.");
 
     if (body.chatInput) {
-      if (!isChatInputActive())
-        throw new HttpError(409, "Mode chat tidak aktif.");
+      if (!isChatInputActive()) throw new HttpError(409, "Mode chat tidak aktif.");
 
       await handleChatInput(command);
     } else {
@@ -713,9 +646,7 @@ function startWeb() {
   if (!port) return null;
 
   if (WEB_TOKEN && WEB_TOKEN.length < 16) {
-    console.log(
-      "[WEB] WEB_TOKEN minimal 16 karakter. Antarmuka web dinonaktifkan.",
-    );
+    console.log("[WEB] WEB_TOKEN minimal 16 karakter. Antarmuka web dinonaktifkan.");
     return null;
   }
 
