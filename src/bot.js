@@ -114,7 +114,6 @@ function scheduleReconnect(username) {
 // ==========================================
 // MENGAMBIL PESAN KETIKA BOT TER-KICK
 // ==========================================
-
 function shouldSkipReconnect(reason) {
   let message;
 
@@ -124,7 +123,10 @@ function shouldSkipReconnect(reason) {
     message = JSON.stringify(reason);
   }
 
-  return /you are already online/i.test(message);
+  return (
+    /You are already online\.?/i.test(message) ||
+    /You logged in from another location!?/i.test(message)
+  );
 }
 
 // ==========================================
@@ -278,19 +280,21 @@ function createBot(username) {
   // KICK
   // ==========================================
 
-  bot.on("kicked", (reason) => {
-    console.log(`[${username}] Kicked:`, reason);
+ bot.on("kicked", (reason) => {
+  console.log(`[${username}] Kicked:`, reason);
 
-    if (shouldSkipReconnect(reason)) {
-      console.log(
-        `[${username}] Akun sedang digunakan. Auto reconnect dinonaktifkan.`,
-      );
+  if (shouldSkipReconnect(reason)) {
+    console.log(
+      `[${username}] Akun sedang digunakan di lokasi lain. Auto reconnect dihentikan.`,
+    );
 
-      bot._intentionalQuit = true;
+    // Tandai disconnect sebagai disengaja
+    bot._intentionalQuit = true;
 
-      clearReconnect(username);
-    }
-  });
+    // Hentikan seluruh timer reconnect
+    clearReconnect(username);
+  }
+});
 
   // ==========================================
   // ERROR
