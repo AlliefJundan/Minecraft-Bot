@@ -36,6 +36,21 @@ Catatan:
 - Password di `.env` tidak pernah dikirim ke browser. Perubahan konfigurasi dari web baru berlaku setelah aplikasi dijalankan ulang.
 - Perintah `login` dari web tidak menahan perintah lain (di terminal, perintah tetap diproses berurutan).
 
+## Deploy Bot dan Web di Render
+
+1. Buat **Web Service** dari repository ini di Render.
+2. Gunakan **Build Command** `npm ci` dan **Start Command** `npm start`.
+3. Tambahkan environment variables di Render Dashboard: `MC_HOST`, `MC_PORT`, dan `BOT_USERNAMES` (serta `MC_PASSWORD` jika server memerlukannya). Tambahkan `WEB_TOKEN` dengan nilai acak minimal 16 karakter; buat dengan:
+
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
+   ```
+
+   Jangan masukkan token atau password ke Git. Render menyediakan `PORT` otomatis.
+4. Setelah deploy, buka URL `https://...onrender.com` dari halaman service Render. Di UI, masukkan URL tersebut sebagai alamat server dan `WEB_TOKEN` tadi sebagai token.
+
+Server akan menolak berjalan tanpa `WEB_TOKEN` saat `PORT` deployment disetel. Untuk akun Microsoft, login pertama dilakukan melalui kode yang ditampilkan UI; penyimpanan `.auth` pada filesystem Render dapat hilang saat service dibuat ulang atau redeploy.
+
 ## Akun Online dan Offline
 
 `BOT_USERNAMES` boleh berisi dua jenis akun sekaligus:

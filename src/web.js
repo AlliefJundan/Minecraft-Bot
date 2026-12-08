@@ -621,7 +621,7 @@ function handleEvents(req, res) {
 }
 
 async function route(req, res, port) {
-  const url = new URL(req.url, `http://localhost:${port}`);
+  const url = new URL(req.url, "http://localhost");
   const { pathname, searchParams } = url;
   const method = req.method;
 
@@ -707,10 +707,15 @@ async function route(req, res, port) {
 }
 
 function startWeb() {
-  const port = Number(process.env.WEB_PORT ?? 3000);
+  const port = Number(process.env.PORT ?? process.env.WEB_PORT ?? 3000);
 
   // WEB_PORT=0 mematikan antarmuka web
   if (!port) return null;
+
+  if (process.env.PORT && !WEB_TOKEN) {
+    console.log("[WEB] WEB_TOKEN wajib diisi saat PORT disetel (deployment publik).");
+    return null;
+  }
 
   if (WEB_TOKEN && WEB_TOKEN.length < 16) {
     console.log(
@@ -735,12 +740,12 @@ function startWeb() {
   server.on("error", (err) => {
     console.log(
       err.code === "EADDRINUSE"
-        ? `[WEB] Port ${port} sudah dipakai. Ubah WEB_PORT di .env.`
+        ? `[WEB] Port ${port} sudah dipakai. Ubah PORT atau WEB_PORT.`
         : `[WEB] Gagal menjalankan server: ${err.message}`,
     );
   });
 
-  server.listen(port, "127.0.0.1", () => {
+  server.listen(port, "0.0.0.0", () => {
     console.log(`[WEB] Antarmuka web: http://localhost:${port}`);
 
     if (WEB_TOKEN) {
