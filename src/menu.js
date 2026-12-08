@@ -68,7 +68,7 @@ async function fixGens(bot, username) {
     const timeout = setTimeout(() => {
       bot.removeListener("windowOpen", onWindow);
       resolve(null);
-    }, 2000);
+    }, 10000);
 
     function onWindow(window) {
       clearTimeout(timeout);
