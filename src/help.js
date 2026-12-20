@@ -46,6 +46,10 @@ function showHelp() {
   console.log("click botName1 14 close  (tutup setelah klik)");
   console.log("close botName1");
 
+  console.log("\nAUTO RECONNECT:");
+  console.log("reconnect");
+  console.log("reconnect stop botName1");
+
   console.log("\nLAINNYA:");
   console.log("status");
   console.log("exit botName1");

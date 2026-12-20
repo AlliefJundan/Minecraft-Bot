@@ -36,21 +36,6 @@ Catatan:
 - Password di `.env` tidak pernah dikirim ke browser. Perubahan konfigurasi dari web baru berlaku setelah aplikasi dijalankan ulang.
 - Perintah `login` dari web tidak menahan perintah lain (di terminal, perintah tetap diproses berurutan).
 
-## Deploy Bot dan Web di Render
-
-1. Buat **Web Service** dari repository ini di Render.
-2. Gunakan **Build Command** `npm ci` dan **Start Command** `npm start`.
-3. Tambahkan environment variables di Render Dashboard: `MC_HOST`, `MC_PORT`, dan `BOT_USERNAMES` (serta `MC_PASSWORD` jika server memerlukannya). Tambahkan `WEB_TOKEN` dengan nilai acak minimal 16 karakter; buat dengan:
-
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
-   ```
-
-   Jangan masukkan token atau password ke Git. Render menyediakan `PORT` otomatis.
-4. Setelah deploy, buka URL `https://...onrender.com` dari halaman service Render. Di UI, masukkan URL tersebut sebagai alamat server dan `WEB_TOKEN` tadi sebagai token.
-
-Server akan menolak berjalan tanpa `WEB_TOKEN` saat `PORT` deployment disetel. Untuk akun Microsoft, login pertama dilakukan melalui kode yang ditampilkan UI; penyimpanan `.auth` pada filesystem Render dapat hilang saat service dibuat ulang atau redeploy.
-
 ## Akun Online dan Offline
 
 `BOT_USERNAMES` boleh berisi dua jenis akun sekaligus:
@@ -272,3 +257,24 @@ Aplikasi ini menggunakan koneksi Mineflayer dengan konfigurasi autentikasi `offl
 ## Lisensi
 
 Project mencantumkan lisensi **ISC** pada `package.json`.
+
+## Auto Reconnect
+
+Jika bot terputus, bot otomatis mencoba masuk lagi dengan jeda 5, 10, 20, 40, lalu 60 detik (ditambah sedikit acak). Berhenti jika:
+
+- tidak berhasil masuk dalam `RECONNECT_GIVE_UP_MINUTES` (default **10 menit**, `0` = tanpa batas),
+- bot dikick karena alasan permanen (banned, whitelist, login ganda, gagal verifikasi, error akun Microsoft),
+- Anda menjalankan `exit` atau `reconnect stop`.
+
+Perintah: `reconnect` (status), `reconnect stop [bot|all]`. Matikan fitur dengan `AUTO_RECONNECT=0`.
+
+## Mempercepat Login di HP / Termux
+
+Yang biasanya lambat adalah pemuatan chunk dan login yang berurutan, bukan jeda tetap. Pengaturan di `.env`:
+
+- `VIEW_DISTANCE=tiny` (default) mengurangi chunk yang dimuat.
+- `MC_VERSION=1.20.4` (isi versi server Anda) melewati auto-detect.
+- `LOGIN_CONCURRENCY=3` memproses beberapa akun bersamaan; `LOGIN_STAGGER_SECONDS=4` menjaga jarak antar-koneksi.
+- Turunkan `LOGIN_DELAY_SECONDS`, `MOVE_DELAY_SECONDS`, `ISLAND_DELAY_SECONDS` jika server cukup cepat.
+
+Log spawn menampilkan `Berhasil spawn! (X dtk, versi V)` untuk melihat bagian mana yang lambat. Untuk perilaku lama: `LOGIN_CONCURRENCY=1` dan `VIEW_DISTANCE=normal`.

@@ -1,133 +1,10 @@
 const path = require("path");
 const mineflayer = require("mineflayer");
-const { HOST, PORT, getAccount } = require("./config");
+const { HOST, PORT, MC_VERSION, VIEW_DISTANCE, CHECK_TIMEOUT_MS, getAccount } = require("./config");
+const reconnect = require("./reconnect");
 const { bots, botStatus, openWindows, waitingResponses } = require("./state");
-const {isOutputPaused, updatePauseState, displayMessage} = require("./output");
+const { isOutputPaused, updatePauseState, displayMessage } = require("./output");
 const { sleep, getItemName } = require("./utils");
-
-const RECONNECT_INTERVAL = 5000; // Jeda 5 detik
-const RECONNECT_TIMEOUT = 120000; // Batas 2 menit
-
-const reconnectStates = new Map();
-
-// ==========================================
-// RECONNECT MANAGER
-// ==========================================
-
-function clearReconnect(username) {
-  const state = reconnectStates.get(username);
-
-  if (!state) return;
-
-  clearTimeout(state.retryTimer);
-  clearTimeout(state.deadlineTimer);
-
-  reconnectStates.delete(username);
-}
-
-function scheduleReconnect(username) {
-  let state = reconnectStates.get(username);
-
-  // Jika reconnect sudah dihentikan, jangan mencoba lagi
-  if (state?.stopped) return;
-
-  // Buat batas waktu hanya pada disconnect pertama
-  if (!state) {
-    state = {
-      stopped: false,
-      deadline: Date.now() + RECONNECT_TIMEOUT,
-      retryTimer: null,
-      deadlineTimer: null,
-    };
-
-    reconnectStates.set(username, state);
-
-    console.log(`[${username}] Auto reconnect dimulai. Batas waktu 2 menit.`);
-
-    // Timer batas maksimal reconnect
-    state.deadlineTimer = setTimeout(() => {
-      if (reconnectStates.get(username) !== state) return;
-
-      state.stopped = true;
-
-      clearTimeout(state.retryTimer);
-
-      const bot = bots[username];
-
-      if (bot && !botStatus[username]?.spawned) {
-        // Tandai agar disconnect akibat timeout tidak memicu reconnect lagi
-        bot._intentionalQuit = true;
-
-        try {
-          bot.quit();
-        } catch (err) {
-          console.log(
-            `[${username}] Gagal menghentikan koneksi: ${err.message}`,
-          );
-        }
-
-        if (bots[username] === bot) {
-          bots[username] = null;
-        }
-      }
-
-      if (botStatus[username]) {
-        botStatus[username].spawned = false;
-        botStatus[username].loggedIn = false;
-        botStatus[username].loggingIn = false;
-        botStatus[username].msa = null;
-      }
-
-      clearReconnect(username);
-
-      console.log(
-        `[${username}] Auto reconnect dihentikan. ` +
-          `Bot gagal masuk dalam 2 menit.`,
-      );
-    }, RECONNECT_TIMEOUT);
-  }
-
-  if (state.retryTimer) return;
-
-  // Jadwalkan percobaan berikutnya
-  state.retryTimer = setTimeout(() => {
-    state.retryTimer = null;
-
-    if (reconnectStates.get(username) !== state) return;
-    if (state.stopped) return;
-
-    if (Date.now() >= state.deadline) return;
-
-    // Jangan membuat bot baru jika bot lama masih ada
-    if (bots[username]) return;
-
-    console.log(`[${username}] Mencoba login kembali...`);
-
-    try {
-      createBot(username);
-    } catch (err) {
-      console.log(`[${username}] Gagal membuat koneksi: ${err.message}`);
-    }
-  }, RECONNECT_INTERVAL);
-}
-
-// ==========================================
-// MENGAMBIL PESAN KETIKA BOT TER-KICK
-// ==========================================
-function shouldSkipReconnect(reason) {
-  let message;
-
-  if (typeof reason === "string") {
-    message = reason;
-  } else {
-    message = JSON.stringify(reason);
-  }
-
-  return (
-    /You are already online\.?/i.test(message) ||
-    /You logged in from another location!?/i.test(message)
-  );
-}
 
 // ==========================================
 // MEMBUAT BOT
@@ -145,8 +22,12 @@ function createBot(username) {
     host: HOST,
     port: PORT,
     username: account.username,
-    version: false,
+    version: MC_VERSION || false,
     auth: account.auth,
+    // Lebih ringan untuk HP/perangkat lambat: memuat chunk jauh lebih sedikit
+    viewDistance: VIEW_DISTANCE,
+    // Perangkat lambat bisa terlambat membalas ping server
+    checkTimeoutInterval: CHECK_TIMEOUT_MS,
   };
 
   if (account.auth === "microsoft") {
@@ -165,9 +46,7 @@ function createBot(username) {
         };
       }
 
-      console.log(
-        `[${username}] Login Microsoft diperlukan. Buka ${uri} lalu masukkan kode: ${code}`,
-      );
+      console.log(`[${username}] Login Microsoft diperlukan. Buka ${uri} lalu masukkan kode: ${code}`);
     };
   }
 
@@ -180,32 +59,51 @@ function createBot(username) {
     loggedIn: false,
     loggingIn: false,
     msa: null,
+    startedAt: Date.now(),
   };
 
   console.log(
     `[${username}] Menghubungkan ke server... (akun ${account.auth === "microsoft" ? "online/Microsoft" : "offline"})`,
   );
 
+  // Diagnosa kecepatan: DEBUG_TIMING=1 mencetak waktu tiap tahap koneksi
+  if (process.env.DEBUG_TIMING === "1") {
+    const t0 = Date.now();
+    const mark = (label) => console.log(`[${username}] [timing] ${label} @ ${((Date.now() - t0) / 1000).toFixed(1)} dtk`);
+    const c = bot._client;
+
+    if (c) {
+      c.once("connect", () => mark("TCP tersambung"));
+      c.once("session", () => mark("auth Microsoft selesai"));
+      c.once("login", () => mark("login diterima (join game)"));
+      c.once("position", () => mark("posisi dari server"));
+      c.once("compress", () => mark("kompresi aktif"));
+      c.once("keep_alive", () => mark("keep_alive pertama"));
+    }
+
+    bot.once("login", () => mark("event login (versi " + bot.version + ")"));
+    bot.once("chunkColumnLoad", () => mark("chunk pertama dimuat"));
+    bot.once("spawn", () => mark("spawn"));
+    bot.on("messagestr", (m) => { if (/queue|antri|position|wait|tunggu/i.test(m)) mark("pesan server: " + m.slice(0, 80)); });
+  }
+
   // ==========================================
   // SPAWN
   // ==========================================
 
   bot.on("spawn", () => {
-    const wasReconnecting = reconnectStates.has(username);
-    const wasSpawned = botStatus[username]?.spawned;
+    const first = !botStatus[username].spawned;
+    const took = ((Date.now() - botStatus[username].startedAt) / 1000).toFixed(1);
+
+    // Waktu hanya dicetak untuk spawn pertama (bukan respawn setelah mati)
+    console.log(
+      first
+        ? `[${username}] Berhasil spawn! (${took} dtk, versi ${bot.version})`
+        : `[${username}] Berhasil spawn!`,
+    );
 
     botStatus[username].spawned = true;
-    botStatus[username].loggedIn = true;
-    botStatus[username].loggingIn = false;
     botStatus[username].msa = null;
-
-    clearReconnect(username);
-
-    if (wasReconnecting) {
-      console.log(`[${username}] Koneksi berhasil dipulihkan.`);
-    } else if (!wasSpawned) {
-      console.log(`[${username}] Berhasil terhubung ke server.`);
-    }
   });
 
   // ==========================================
@@ -253,9 +151,7 @@ function createBot(username) {
       if (item) {
         const displayName = getItemName(item);
 
-        console.log(
-          `Slot ${index + 1}: ${item.count}x ${displayName}||${item.name}`,
-        );
+        console.log(`Slot ${index + 1}: ${item.count}x ${displayName}||${item.name}`);
       }
     });
 
@@ -280,27 +176,23 @@ function createBot(username) {
   // KICK
   // ==========================================
 
- bot.on("kicked", (reason) => {
-  console.log(`[${username}] Kicked:`, reason);
+  bot.on("kicked", (reason) => {
+    reconnect.noteKick(username, reason);
 
-  if (shouldSkipReconnect(reason)) {
-    console.log(
-      `[${username}] Akun sedang digunakan di lokasi lain. Auto reconnect dihentikan.`,
-    );
+    const why = require("./utils").chatToText(reason);
 
-    // Tandai disconnect sebagai disengaja
-    bot._intentionalQuit = true;
+    console.log(`[${username}] Kicked: ${why || "(server tidak memberi alasan teks)"}`);
 
-    // Hentikan seluruh timer reconnect
-    clearReconnect(username);
-  }
-});
+    if (!why) console.log(`[${username}] Data kick mentah:`, require("util").inspect(reason, { depth: 8, breakLength: 120 }));
+  });
 
   // ==========================================
   // ERROR
   // ==========================================
 
   bot.on("error", (err) => {
+    reconnect.noteError(username, err);
+
     console.log(`[${username}] Error: ${err.message}`);
   });
 
@@ -311,9 +203,6 @@ function createBot(username) {
   bot.on("end", () => {
     console.log(`[${username}] Terputus dari server.`);
 
-    // Abaikan event dari bot lama yang sudah digantikan
-    if (bots[username] !== bot) return;
-
     const wasPaused = isOutputPaused();
 
     openWindows[username] = null;
@@ -323,23 +212,16 @@ function createBot(username) {
     botStatus[username].loggingIn = false;
     botStatus[username].msa = null;
 
-    bots[username] = null;
+    const current = bots[username] === bot;
+
+    if (current) {
+      bots[username] = null;
+    }
 
     updatePauseState(wasPaused);
 
-    // Disconnect manual tidak memicu reconnect
-    if (bot._intentionalQuit) {
-      console.log(
-        `[${username}] Disconnect disengaja. Auto reconnect tidak dijalankan.`,
-      );
-
-      return;
-    }
-
-    // Disconnect tidak disengaja
-    console.log(`[${username}] Disconnect tidak disengaja.`);
-
-    scheduleReconnect(username);
+    // Terputus tanpa diperintah -> coba sambung ulang (abaikan bot lama yang sudah diganti)
+    if (current) reconnect.onBotEnded(username);
   });
 
   return bot;
@@ -370,6 +252,9 @@ async function sendChat(username, message) {
 // ==========================================
 
 function exitBot(username) {
+  // Diputus sengaja: batalkan auto reconnect
+  reconnect.stop(username);
+
   const bot = bots[username];
 
   if (!bot) {
@@ -378,12 +263,6 @@ function exitBot(username) {
   }
 
   console.log(`[${username}] Memutuskan koneksi...`);
-
-  // Tandai disconnect sebagai disengaja
-  bot._intentionalQuit = true;
-
-  // Hapus timer reconnect jika ada
-  clearReconnect(username);
 
   bot.quit();
 

@@ -590,3 +590,6 @@ dd { font-size: 13px; }
 .modal { width: min(460px, calc(100vw - 32px)); padding: 22px; border-radius: var(--radius); border: 1px solid var(--line-2); background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0,0,0,.5); }
 .modal::backdrop { background: rgba(5, 10, 7, .62); backdrop-filter: blur(3px); }
 .modal form { display: grid; gap: 14px; }
+
+.rc-note { margin: .5rem 0 0; font-size: .85rem; color: var(--muted, #8a93a6); display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.rc-note.rc-stopped { color: #d9822b; }
