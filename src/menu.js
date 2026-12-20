@@ -68,7 +68,7 @@ async function fixGens(bot, username) {
     const timeout = setTimeout(() => {
       bot.removeListener("windowOpen", onWindow);
       resolve(null);
-    }, 10000);
+    }, 2000);
 
     function onWindow(window) {
       clearTimeout(timeout);
@@ -122,7 +122,7 @@ async function openMarket(bot, username) {
     const timeout = setTimeout(() => {
       bot.removeListener("windowOpen", onWindow);
       resolve(null);
-    }, 10000);
+    }, 2000);
 
     function onWindow(window) {
       clearTimeout(timeout);

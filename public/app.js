@@ -35,7 +35,7 @@
   let API_BASE = (store.get("afk.api") || "").replace(/\/+$/, "");
   let TOKEN = store.get("afk.token") || "";
 
-  const authHeaders = () => (TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {});
+  const authHeaders = () => ({ "ngrok-skip-browser-warning": "1", ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) });
 
   async function api(path, { method = "GET", body } = {}) {
     const res = await fetch(API_BASE + path, {
@@ -1150,7 +1150,7 @@
     $("#cn-go").disabled = true;
 
     try {
-      const res = await fetch(`${base}/api/state`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      const res = await fetch(`${base}/api/state`, { headers: { "ngrok-skip-browser-warning": "1", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
 
       if (res.status === 401) throw new Error("Token salah.");
       if (!res.ok) throw new Error(`Server menjawab HTTP ${res.status}.`);
