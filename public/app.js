@@ -510,7 +510,7 @@
 
       if (line.trim()) {
         dockLines.push(line);
-        if (dockLines.length > 3) dockLines.shift();
+        if (dockLines.length > 4) dockLines.shift();
       }
     }
 
